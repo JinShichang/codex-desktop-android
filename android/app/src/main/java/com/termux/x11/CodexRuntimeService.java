@@ -836,7 +836,8 @@ public final class CodexRuntimeService extends Service {
                     // host paths; bind each of them at the same absolute path so
                     // the controller and the guest observe identical inodes.
                     List<java.io.File> binds = new ArrayList<>();
-                    for (java.io.File bind : new java.io.File[] {temp, sharedMemory, aliases,
+                    // temp is bound through the explicit /tmp mapping below instead.
+                    for (java.io.File bind : new java.io.File[] {sharedMemory, aliases,
                             new java.io.File(getApplicationInfo().nativeLibraryDir)}) {
                         if (bind != null && bind.exists()) binds.add(bind);
                     }
@@ -857,8 +858,14 @@ public final class CodexRuntimeService extends Service {
                     try {
                         for (int gid : readSupplementaryGroups()) groups.add(Integer.toString(gid));
                     } catch (Exception ignored) { }
+                    // The X server's socket lives in this process's cache/x11 and is
+                    // reached through /tmp/.X11-unix; the PRoot path expressed that
+                    // with -b temp:/tmp, so the chroot launch needs the same mapping
+                    // or DISPLAY=:2 connects to nothing.
+                    List<String> mapped = new ArrayList<>();
+                    mapped.add(temp.getAbsolutePath() + ":/tmp");
                     started = com.ai.codex.CodexChrootChannel.start(this, root, identity.uid, identity.home,
-                            24L * 60 * 60, guestEnv, binds, guest, groups, runtimeLog);
+                            24L * 60 * 60, guestEnv, binds, mapped, guest, groups, runtimeLog);
                 } else {
                     started = builder.start();
                 }

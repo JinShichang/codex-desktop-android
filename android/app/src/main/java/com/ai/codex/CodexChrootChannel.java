@@ -202,6 +202,20 @@ public final class CodexChrootChannel {
     public static Process start(Context context, java.io.File root, int uid, String home,
             long seconds, List<String> guestEnv, List<java.io.File> extraBinds,
             List<String> command, List<String> supplementaryGroups, java.io.File log) throws Exception {
+        return start(context, root, uid, home, seconds, guestEnv, extraBinds, List.of(),
+                command, supplementaryGroups, log);
+    }
+
+    /**
+     * Same as above, plus explicit host-to-guest bind mappings given as
+     * {@code "host:guest"} pairs. The desktop session needs the X11 socket
+     * directory visible at the guest's own {@code /tmp}, which a same-path bind
+     * cannot express.
+     */
+    public static Process start(Context context, java.io.File root, int uid, String home,
+            long seconds, List<String> guestEnv, List<java.io.File> extraBinds,
+            List<String> mappedBinds, List<String> command, List<String> supplementaryGroups,
+            java.io.File log) throws Exception {
         if (command.isEmpty())
             throw new IllegalArgumentException("Guest command is required");
         String head = command.get(0);
@@ -239,6 +253,15 @@ public final class CodexChrootChannel {
         if (!supplementaryGroups.isEmpty())
             actual.environment().put("CODEX_GUEST_GROUPS", String.join(",", supplementaryGroups));
         applyGuestEnvironment(actual, guestEnv, extraBinds);
+        if (!mappedBinds.isEmpty()) {
+            for (String entry : mappedBinds) {
+                if (!entry.matches("/[^:;\\s]+:/[^:;\\s]*"))
+                    throw new IllegalArgumentException("Invalid bind mapping: " + entry);
+            }
+            actual.environment().put("CODEX_EXTRA_BINDS",
+                    String.join(";", mappedBinds) + (actual.environment().get("CODEX_EXTRA_BINDS") == null
+                            ? "" : ";" + actual.environment().get("CODEX_EXTRA_BINDS")));
+        }
         return actual.start();
     }
 
