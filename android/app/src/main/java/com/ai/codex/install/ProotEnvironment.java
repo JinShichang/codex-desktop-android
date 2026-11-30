@@ -102,6 +102,8 @@ public final class ProotEnvironment {
         process.environment().clear(); process.environment().putAll(target.environment());
         if (accelerated) process.environment().remove(NO_SECCOMP);
         else process.environment().put(NO_SECCOMP, "1");
+        android.util.Log.i("Codex", "PRoot probe argv=" + process.command()
+                + " env=" + process.environment() + " dir=" + process.directory());
         return process;
     }
 
