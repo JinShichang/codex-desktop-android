@@ -59,9 +59,14 @@ for mountpoint in proc sys dev dev/pts apex; do
 done
 
 CODEX_ROOT="$root" CODEX_UID="$uid" CODEX_HOME="$home" CODEX_SECONDS="$seconds" \
+CODEX_GUEST_GROUPS="${CODEX_GUEST_GROUPS:-}" \
 exec unshare -m /system/bin/sh -c '
 set -eu
 root="$CODEX_ROOT"; uid="$CODEX_UID"; home="$CODEX_HOME"; seconds="$CODEX_SECONDS"
+# Supplementary groups are optional: the desktop session needs the application
+# groups (notably inet) to reach the network, while the keyring initializer passes
+# none and keeps the strict cleared-group identity.
+guest_groups="$CODEX_GUEST_GROUPS"
 
 # Private propagation: mounts made here never reach the host namespace.
 mount --make-rprivate / 2>/dev/null || true
@@ -147,13 +152,26 @@ restore_ownership() {
 # after chroot also means the guest passwd/group database is the source of truth.
 cd "$root"
 set +e
-timeout -k 5 "$seconds" /system/bin/chroot "$root" \
+# setpriv is invoked directly with an explicit argument list; building it in a
+# variable would make the quoted group list word-split inside the namespace
+# helper, whose body is already a single-quoted string.
+if [ -n "$guest_groups" ]; then
+    timeout -k 5 "$seconds" /system/bin/chroot "$root" \
+        /usr/bin/setpriv --reuid "$uid" --regid "$uid" --groups "$guest_groups" \
+        /usr/bin/env -i HOME="$home" USER=codex LOGNAME=codex \
+            PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
+            TERM=xterm-256color \
+            ${CODEX_GUEST_ENV:-} \
+            "$@"
+else
+    timeout -k 5 "$seconds" /system/bin/chroot "$root" \
     /usr/bin/setpriv --reuid "$uid" --regid "$uid" --clear-groups \
     /usr/bin/env -i HOME="$home" USER=codex LOGNAME=codex \
         PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
         TERM=xterm-256color \
         ${CODEX_GUEST_ENV:-} \
         "$@"
+fi
 status=$?
 restore_ownership
 exit "$status"

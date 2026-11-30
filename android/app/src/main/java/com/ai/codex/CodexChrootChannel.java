@@ -183,6 +183,61 @@ public final class CodexChrootChannel {
     }
 
     /**
+     * Start a long-lived guest process and hand it to the caller.
+     *
+     * <p>{@link #run} waits for the guest to exit and collects its output; the
+     * desktop session instead runs until the user stops it, must keep the standard
+     * streams attached, and needs the caller's environment applied inside the
+     * guest. This entry point reuses the same launcher, root validation and su
+     * resolution, but returns the live {@link Process}.
+     *
+     * @param root       guest root, normally {@code files/debian}
+     * @param uid        guest uid; the launcher requires the app's own uid
+     * @param home       guest HOME
+     * @param seconds    wall-clock bound for the guest process
+     * @param guestEnv   extra {@code NAME=value} entries for the guest environment
+     * @param extraBinds host paths bound at the same absolute path inside the guest
+     * @param command    guest command and arguments; the first must be absolute
+     */
+    public static Process start(Context context, java.io.File root, int uid, String home,
+            long seconds, List<String> guestEnv, List<java.io.File> extraBinds,
+            List<String> command, List<String> supplementaryGroups) throws Exception {
+        if (command.isEmpty())
+            throw new IllegalArgumentException("Guest command is required");
+        String head = command.get(0);
+        if (head.contains("/") && !head.startsWith("/"))
+            throw new IllegalArgumentException("Guest command must be absolute: " + head);
+        String guard = "codex-chroot-guard";
+        if (command.contains(guard))
+            throw new IllegalArgumentException("Guest command collides with the launcher guard");
+        for (String group : supplementaryGroups) {
+            if (!group.matches("[1-9][0-9]{0,9}"))
+                throw new IllegalArgumentException("Invalid supplementary group: " + group);
+        }
+        java.io.File launcher = installLauncher(context);
+        List<String> argv = new ArrayList<>();
+        argv.add("/system/bin/sh");
+        argv.add(launcher.getAbsolutePath());
+        argv.add(root.getAbsolutePath());
+        argv.add(Integer.toString(uid));
+        argv.add(home);
+        argv.add(Long.toString(Math.max(1, seconds)));
+        argv.addAll(command);
+        ProcessBuilder actual = new ProcessBuilder(suPath(), "-c", shellJoin(argv));
+        // Keep stderr on the workspace's own streams: a session that fails early
+        // must stay diagnosable instead of vanishing into a merged pipe.
+        actual.environment().clear();
+        actual.environment().put("PATH", "/system/bin");
+        // The desktop session needs the app's own supplementary groups (notably
+        // inet) to reach the network; the keyring initializer keeps the stricter
+        // cleared-group identity by leaving this unset.
+        if (!supplementaryGroups.isEmpty())
+            actual.environment().put("CODEX_GUEST_GROUPS", String.join(",", supplementaryGroups));
+        applyGuestEnvironment(actual, guestEnv, extraBinds);
+        return actual.start();
+    }
+
+    /**
      * Run one guest command feeding a credential over an anonymous pipe.
      *
      * <p>Same launch path as {@link #run}, except the credential bytes become

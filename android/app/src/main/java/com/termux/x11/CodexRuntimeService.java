@@ -802,12 +802,74 @@ public final class CodexRuntimeService extends Service {
             List<String> openArgs = new ArrayList<>(args.subList(0, args.size() - 2));
             Map<String, String> openEnvironment = new HashMap<>(builder.environment());
             mainHandler.post(() -> { conversationCommand = openArgs; conversationEnvironment = openEnvironment; });
+    /** Supplementary GIDs of this process, read from /proc/self/status. */
+    private static int[] readSupplementaryGroups() throws java.io.IOException {
+        for (String line : java.nio.file.Files.readAllLines(
+                java.nio.file.Path.of("/proc/self/status"), java.nio.charset.StandardCharsets.US_ASCII)) {
+            if (!line.startsWith("Groups:")) continue;
+            java.util.List<Integer> result = new java.util.ArrayList<>();
+            for (String part : line.substring("Groups:".length()).trim().split("\\s+")) {
+                if (part.matches("[1-9][0-9]{0,9}")) result.add(Integer.parseInt(part));
+            }
+            int[] values = new int[result.size()];
+            for (int i = 0; i < values.length; ++i) values[i] = result.get(i);
+            return values;
+        }
+        return new int[0];
+    }
+
             File runtimeLog = new File(getFilesDir(), "runtime.log");
             builder.redirectErrorStream(true).redirectOutput(runtimeLog);
             startupStep(runtime, "正在启动 Codex 桌面进程…");
+            // Real chroot is preferred whenever the user enabled the root channel:
+            // it needs no ptrace, so the guest exec chain cannot trip the seccomp
+            // acceleration crash that forces PRoot onto PTRACE_SYSCALL. The PRoot
+            // launch above stays as the fallback for a device without root.
+            boolean useChroot = com.ai.codex.CodexChrootChannel.isAvailable(this);
+            android.util.Log.i("CodexChroot", "desktop session backend="
+                    + (useChroot ? "chroot" : "proot"));
             synchronized (lifecycleLock) {
                 if (stopping || destroyed) throw new InterruptedException("Workspace stopped");
-                started = builder.start();
+                if (useChroot) {
+                    List<String> guestEnv = new ArrayList<>();
+                    for (String entry : builder.environment().entrySet()) {
+                        // ProcessBuilder env carries the guest-visible settings the
+                        // PRoot path applied; only NAME=value entries the launcher
+                        // accepts are forwarded.
+                        if (entry.getKey().matches("[A-Za-z_][A-Za-z0-9_]*")
+                                && entry.getValue() != null && entry.getValue().indexOf('\0') < 0)
+                            guestEnv.add(entry.getKey() + "=" + entry.getValue());
+                    }
+                    // X11, the IME/URL channels and the shared tools all live on
+                    // host paths; bind each of them at the same absolute path so
+                    // the controller and the guest observe identical inodes.
+                    List<java.io.File> binds = new ArrayList<>();
+                    for (java.io.File bind : new java.io.File[] {temp, sharedMemory, aliases,
+                            new java.io.File(getApplicationInfo().nativeLibraryDir)}) {
+                        if (bind != null && bind.exists()) binds.add(bind);
+                    }
+                    if (nativeEndpoint != null && nativeEndpoint.directNative()) {
+                        for (String shared : new String[] {nativeEndpoint.workspace(),
+                                nativeEndpoint.endpointRoot(), nativeEndpoint.pythonRoot(),
+                                nativeEndpoint.nativeRoot()}) binds.add(new java.io.File(shared));
+                    }
+                    if (localTools != null) binds.add(localTools);
+                    if (desktop != null) binds.add(new java.io.File(desktop));
+                    List<String> guest = new ArrayList<>(List.of("/bin/bash", "/usr/local/bin/codex-session"));
+                    // A desktop session is long-lived; the launcher still needs a
+                    // finite timeout, so allow a day and let stop() end it earlier.
+                    // The app's own supplementary groups carry inet (network) and
+                    // the per-app cache GID; dropping them would break both DNS and
+                    // the shared-memory directory the session writes to.
+                    List<String> groups = new ArrayList<>();
+                    try {
+                        for (int gid : readSupplementaryGroups()) groups.add(Integer.toString(gid));
+                    } catch (Exception ignored) { }
+                    started = com.ai.codex.CodexChrootChannel.start(this, root, identity.uid, identity.home,
+                            24L * 60 * 60, guestEnv, binds, guest, groups);
+                } else {
+                    started = builder.start();
+                }
                 linux = started;
                 wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Codex:workspace");
                 wakeLock.acquire();
