@@ -42,6 +42,12 @@ BASE_APK_SHA256 = "d07eec662cfac91486468610b7eea6f16cc96f1ea1c9ba841652c44cf695c
 # pins stage-android-python.py already uses for the official Python runtime.
 OPENSSL_SHA256 = "a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8"
 OPENSSL_URL = "https://github.com/openssl/openssl/releases/download/openssl-3.5.7/openssl-3.5.7.tar.gz"
+# The interpreter entry bakes its deployment prefix in at build time. These are
+# the same official inputs stage-android-python.py pins.
+PYTHON_VERSION = "3.14.7"
+PYTHON_PACKAGE = "python-" + PYTHON_VERSION + "-aarch64-linux-android.tar.gz"
+PYTHON_SHA256 = "6d50cc3aa66e414a439594089bcdfb5f1264358155c70c1f00471c24cfb477fb"
+PYTHON_URL = "https://www.python.org/ftp/python/" + PYTHON_VERSION + "/" + PYTHON_PACKAGE
 GRADLE_VERSION = "9.7.1"
 NDK_VERSION = "29.0.14206865"
 CMAKE_VERSION = "3.22.1"
@@ -185,17 +191,20 @@ def extract_payload(apk: Path):
 
 
 def recover():
-    package_id = os.environ.get("PACKAGE_ID", "com.ai.codex.dev")
+    package_id = os.environ.get("PACKAGE_ID") or "com.ai.codex.dev"
     if not re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+", package_id):
         raise SystemExit("Invalid application id: " + package_id)
     if package_id == "com.ai.codex":
         raise SystemExit("The co-installed build must use a new application id")
-    version = os.environ.get("BASE_VERSION", BASE_VERSION)
+    version = os.environ.get("BASE_VERSION") or BASE_VERSION
     url = ("https://github.com/JinShichang/codex-desktop-android/releases/download/"
            + version + "/Codex-Android-" + version + "-full.apk")
     apk = fetch(url, WORK / "base" / f"{version}.apk", expected=BASE_APK_SHA256)
     log("recover", "Base APK verified: " + BASE_APK_SHA256)
     extract_payload(apk)
+    # Reviewed sources replace the recovered ones before the id rewrite, so the
+    # rewrite refreshes the manifest digests over the code that will ship.
+    sync_source_assets()
     run("recover", [sys.executable, "-B", ROOT / "tools" / "workstation" / "rewrite-application-id.py",
                     "--assets", PAYLOAD / "executor-assets",
                     "--from", "com.ai.codex", "--to", package_id])
@@ -339,6 +348,156 @@ def record_transport_digest_from_apk(apk: Path) -> bool:
     return True
 
 
+# Executor Python modules this build modifies. They ship inside the APK assets, so
+# a payload recovered from the published APK carries the published copies; the
+# local sources must replace them or the fix never reaches the device.
+# (payload-relative asset path, reviewed source path). The entry modules live in
+# the transport module's assets; shared executor modules live under tools/executor.
+# Guest root files this build rewrites at install time. The rootfs image is
+# prebuilt, so a reviewed change to one of these would otherwise never reach the
+# device.
+SOURCE_SYNCED_GUEST = (
+    ("usr/local/lib/codex/codex_phone_profile.py",
+     ROOT / "tools" / "runtime" / "codex_phone_profile.py"),
+)
+SOURCE_SYNCED_ASSETS = (
+    ("codex-executor/codex_app_bootstrap.py",
+     ROOT / "tools" / "executor" / "shizuku-service" / "transport" / "src" / "main"
+     / "assets" / "codex-executor" / "codex_app_bootstrap.py"),
+    ("codex-executor/codex_native_bootstrap.py",
+     ROOT / "tools" / "executor" / "shizuku-service" / "transport" / "src" / "main"
+     / "assets" / "codex-executor" / "codex_native_bootstrap.py"),
+    ("codex-executor/tools/executor/native_session_recovery.py",
+     ROOT / "tools" / "executor" / "native_session_recovery.py"),
+)
+
+
+def sync_source_assets() -> None:
+    """Replace recovered executor modules with this checkout's reviewed sources.
+
+    recover() extracts the published APK verbatim, so editing a module here would
+    otherwise have no effect: the packaged asset would still be the upstream copy.
+    """
+    synced = []
+    for relative, source in SOURCE_SYNCED_ASSETS:
+        if not source.is_file():
+            raise SystemExit("Missing reviewed executor source: " + str(source))
+        target = PAYLOAD / "executor-assets" / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.is_file() or target.read_bytes() != source.read_bytes():
+            shutil.copy2(source, target)
+            synced.append(relative)
+    # codex_phone_profile.py also ships inside the executor assets so the guest
+    # copy and the packaged copy stay identical.
+    for relative, source in SOURCE_SYNCED_GUEST:
+        target = PAYLOAD / "executor-assets" / "codex-tools" / Path(relative).name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.is_file() or target.read_bytes() != source.read_bytes():
+            shutil.copy2(source, target)
+            synced.append("codex-tools/" + Path(relative).name)
+    if synced:
+        log("recover", "synced reviewed executor sources: " + ", ".join(synced))
+
+
+def python_prefix() -> Path:
+    """Provide the official CPython Android prefix for rebuilding the CLI.
+
+    libcodex_python_cli.so bakes its deployment prefix in at build time:
+    PYTHONHOME is ignored under -I, so CODEX_PYTHON_HOME is the only source. The
+    published library names /data/user/0/com.ai.codex, which a co-installed build
+    cannot reach, and the packaged assets carry only lib/ (no include/ and no
+    libpython3.14.so). So the CLI is rebuilt against the official release archive,
+    whose SHA-256 is already pinned by stage-android-python.py.
+    """
+    prefix = WORK / "python-prefix"
+    stamp = prefix / ".complete"
+    if stamp.is_file():
+        return prefix
+    archive = fetch(PYTHON_URL, WORK / "downloads" / PYTHON_PACKAGE, expected=PYTHON_SHA256)
+    if prefix.exists():
+        shutil.rmtree(prefix)
+    prefix.mkdir(parents=True)
+    with tarfile.open(archive) as tar:
+        for member in tar.getmembers():
+            # Members are "./prefix/<path>"; keep only the prefix subtree.
+            name = member.name[2:] if member.name.startswith("./") else member.name
+            if not name.startswith("prefix/"):
+                continue
+            member.name = name[len("prefix/"):]
+            if not member.name:
+                continue
+            tar.extract(member, prefix, filter="data")
+    for required in (prefix / "include" / "python3.14" / "Python.h",
+                     prefix / "lib" / "libpython3.14.so"):
+        if not required.is_file():
+            raise SystemExit("Official CPython prefix lacks " + str(required.name))
+    stamp.write_text("ok\n", encoding="utf-8")
+    log("bootstrap", "prepared official CPython prefix")
+    return prefix
+
+
+def build_python_cli(package_id: str) -> None:
+    """Rebuild the interpreter entry so its baked-in prefix matches this build."""
+    env_json = json.loads((WORK / "env.json").read_text())
+    sdk = Path(env_json["sdk"])
+    runtime_home = "/data/user/0/" + package_id + "/files/native-runtime-v1/python"
+    environment = dict(os.environ, ANDROID_NDK_HOME=str(sdk / "ndk" / NDK_VERSION))
+    # Third argument: the verified official archive. Without it the script looks in
+    # downloads/native-python/inputs, which this CI does not populate.
+    archive = fetch(PYTHON_URL, WORK / "downloads" / PYTHON_PACKAGE, expected=PYTHON_SHA256)
+    run("bootstrap", ["bash", str(ROOT / "tools" / "executor" / "bionic-runtime"
+                      / "build-python-cli.sh"), str(python_prefix()), runtime_home,
+                      str(archive)],
+        env=environment)
+    # build-python-cli.sh writes into a mktemp tree under repo/work and prints it.
+    produced = sorted(ROOT.glob("work/codex-bionic-python-*/libcodex_python_cli.so"),
+                      key=lambda p: p.stat().st_mtime)
+    if not produced:
+        raise SystemExit("Python CLI rebuild produced no library")
+    target = PAYLOAD / "executor-jni" / "arm64-v8a" / "libcodex_python_cli.so"
+    shutil.copy2(produced[-1], target)
+    record_name = "libcodex_python_cli.so"
+    deployment_path = PAYLOAD / "executor-assets" / "codex-executor-deployment.json"
+    deployment = json.loads(deployment_path.read_text(encoding="utf-8"))
+    actual = digest(target)
+    if deployment["nativeLibraries"].get(record_name) != actual:
+        deployment["nativeLibraries"][record_name] = actual
+        if deployment.get("pythonLibrary") == record_name:
+            deployment["pythonSha256"] = actual
+        deployment_path.write_text(json.dumps(deployment, indent=2, sort_keys=True) + "\n",
+                                   encoding="utf-8")
+        # PythonRuntime re-checks every runtimeAliases[].sha256 against this same
+        # nativeLibraries entry, so the alias inventory must follow the rebuild or
+        # admission fails with "Python ELF alias digest differs".
+        runtime_path = PAYLOAD / "executor-assets" / deployment["pythonRuntime"]["manifestAsset"]
+        runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
+        touched = 0
+        for alias in runtime.get("runtimeAliases", []):
+            if alias.get("nativeLibrary") == record_name and alias.get("sha256") != actual:
+                alias["sha256"] = actual
+                touched += 1
+        # native_files[] is what the C admission hashes to produce its
+        # "native-inventory" stage; it must describe the rebuilt bytes too.
+        for native in runtime.get("nativeFiles", []):
+            if native.get("name") == record_name:
+                size = target.stat().st_size
+                if native.get("sha256") != actual or native.get("bytes") != size:
+                    native["sha256"] = actual
+                    native["bytes"] = size
+                    touched += 1
+        if touched:
+            runtime_path.write_text(json.dumps(runtime, indent=2, sort_keys=True) + "\n",
+                                    encoding="utf-8")
+            deployment["pythonRuntime"]["manifestSha256"] = digest(runtime_path)
+            deployment_path.write_text(json.dumps(deployment, indent=2, sort_keys=True) + "\n",
+                                       encoding="utf-8")
+            log("build", "refreshed " + str(touched) + " runtime alias digests")
+        run("build", [sys.executable, "-B", ROOT / "tools" / "workstation"
+                      / "rewrite-application-id.py", "--assets", PAYLOAD / "executor-assets",
+                      "--from", "com.ai.codex", "--to", package_id])
+    log("build", "rebuilt " + record_name + " for " + runtime_home)
+
+
 def openssl_prefix() -> Path:
     """Provide the OpenSSL headers native-bootstrap.c compiles against.
 
@@ -374,10 +533,8 @@ def openssl_prefix() -> Path:
                 tar.extract(member, source, filter="data")
     # Configure writes configuration.h and configdata.pm; a generic target is
     # enough because only declarations are consumed, never compiled OpenSSL code.
-    configured = subprocess.run(["perl", "./Configure", "linux-aarch64", "no-tests", "no-apps", "no-docs"],
-                                cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    log("bootstrap", "OpenSSL Configure: " + configured.stdout.strip().splitlines()[-1:][0]
-        if configured.stdout.strip() else "OpenSSL Configure")
+    subprocess.run(["perl", "./Configure", "linux-aarch64", "no-tests", "no-apps", "no-docs"],
+                   cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True)
     # Every *.h.in is rendered by the same dofile generator the Makefile calls.
     rendered = 0
     for template in sorted((source / "include" / "openssl").glob("*.h.in")):
@@ -401,9 +558,10 @@ def build_bootstrap(package_id: str) -> None:
     """Compile the application bootstrap with this build's own package id.
 
     The published libcodex_app_bootstrap.so hard-codes the original package's
-    private data root, so a co-installed build fails its argument check with
-    "NativeAdmissionError: arguments" before Python ever starts. Rebuilding it
-    with -DCODEX_PACKAGE_ID makes the admission accept the actual data directory.
+    private data root, so a co-installed build fails its check with
+    NativeAdmissionError "arguments" (errno 22) before Python ever starts.
+    Rebuilding it with -DCODEX_PACKAGE_ID makes the admission accept the actual
+    data directory.
     """
     runtime = json.loads((PAYLOAD / "executor-assets" / "codex-python-runtime.json").read_text())
     inventory = WORK / "bootstrap-inventory"
@@ -433,10 +591,26 @@ def build_bootstrap(package_id: str) -> None:
                       "--prefix", str(openssl_prefix()), "--inventory", str(inventory / "runtime-inventory.h"),
                       "--libraries", str(libraries), "--output", str(output),
                       "--launch-origin", "android-app", "--package-id", package_id])
-    # The produced library replaces the published one in the payload.
-    target = PAYLOAD / "executor-jni" / "arm64-v8a" / "libcodex_app_bootstrap.so"
-    shutil.copy2(output / "libcodex_app_bootstrap.so", target)
-    log("build", "rebuilt libcodex_app_bootstrap.so for " + package_id)
+    # The produced library replaces the published one in the payload, so the
+    # deployment inventory must describe the rebuilt bytes: app/build.gradle
+    # re-hashes every packaged library at configuration time and fails with
+    # "Executor JNI hash differs" otherwise.
+    name = "libcodex_app_bootstrap.so"
+    produced = output / name
+    shutil.copy2(produced, PAYLOAD / "executor-jni" / "arm64-v8a" / name)
+    deployment_path = PAYLOAD / "executor-assets" / "codex-executor-deployment.json"
+    deployment = json.loads(deployment_path.read_text(encoding="utf-8"))
+    actual = digest(produced)
+    if deployment["nativeLibraries"].get(name) != actual:
+        deployment["nativeLibraries"][name] = actual
+        deployment_path.write_text(json.dumps(deployment, indent=2, sort_keys=True) + "\n",
+                                   encoding="utf-8")
+        log("build", "recorded rebuilt digest for " + name + ": " + actual)
+        # The qualification record pins the deployment digest, so refresh the chain.
+        run("build", [sys.executable, "-B", ROOT / "tools" / "workstation"
+                      / "rewrite-application-id.py", "--assets", PAYLOAD / "executor-assets",
+                      "--from", "com.ai.codex", "--to", package_id])
+    log("build", "rebuilt " + name + " for " + package_id)
 
 
 def build():
@@ -452,7 +626,9 @@ def build():
                        ANDROID_HOME=sdk, ANDROID_SDK_ROOT=sdk,
                        GRADLE_USER_HOME=str(WORK / "gradle-home"),
                        JAVA_HOME=os.environ["JAVA_HOME"])
-    # Rebuild the bootstrap with this package's data root before packaging.
+    # Both installed entry points bake this build's package into themselves, so
+    # they are rebuilt before packaging rather than reused from the published APK.
+    build_python_cli(state["packageId"])
     build_bootstrap(state["packageId"])
     command = [
         gradle, "-p", str(ROOT / "android"), "assembleRelease", "--no-daemon", "--stacktrace",
@@ -559,6 +735,20 @@ def verify():
             if marker not in blobs:
                 raise SystemExit("Packaged dex lacks the PRoot launch fix marker: " + marker.decode())
         report["prootFixMarkers"] = ["PROOT_NO_SECCOMP", "disableSeccompAcceleration"]
+        # The dumpable restore must survive packaging too: if the Application
+        # subclass or the visibility helper were dropped from the dex, siblings
+        # are hidden again and every native launch ends as
+        # qualified_native_deployment_unavailable. The transport library carries
+        # the prctl(PR_SET_DUMPABLE) call itself.
+        for marker in (b"SiblingProcessVisibility", b"CodexApplication"):
+            if marker not in blobs:
+                raise SystemExit("Packaged dex lacks the sibling-visibility fix marker: "
+                                 + marker.decode())
+        transport_member = "lib/arm64-v8a/libcodex_app_transport.so"
+        if transport_member not in names or b"makeSiblingVisible" not in archive.read(transport_member):
+            raise SystemExit("Packaged transport library lacks the sibling-visibility restore")
+        report["visibilityFixMarkers"] = ["SiblingProcessVisibility", "CodexApplication",
+                                         "makeSiblingVisible"]
         report["dexCount"] = sum(1 for n in names if n.endswith(".dex"))
 
     # The merged manifest is the authority for the installed package id.
