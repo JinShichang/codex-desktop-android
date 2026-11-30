@@ -63,9 +63,16 @@ CODEX_GUEST_GROUPS="${CODEX_GUEST_GROUPS:-}" \
 exec unshare -m /system/bin/sh -c '
 set -eu
 root="$CODEX_ROOT"; uid="$CODEX_UID"; home="$CODEX_HOME"; seconds="$CODEX_SECONDS"
-# Supplementary groups are optional: the desktop session needs the application
-# groups (notably inet) to reach the network, while the keyring initializer passes
-# none and keeps the strict cleared-group identity.
+# Supplementary groups are optional: the keyring initializer passes none and keeps
+# the strict cleared-group identity. The desktop session passes the groups of the
+# app process so the guest matches it rather than a bare uid.
+#
+# Measured on the target device, the session still cannot reach the network with
+# those groups restored: a raw UDP syscall_connect to a LAN nameserver from uid
+# 10430 fails with EPERM inside this domain, while the same query succeeds as
+# root. So group membership is necessary but not sufficient and is NOT the DNS
+# failure cause on its own; do not fix networking by only passing groups.
+# (This block is a single-quoted string: no apostrophes here.)
 guest_groups="$CODEX_GUEST_GROUPS"
 
 # Private propagation: mounts made here never reach the host namespace.

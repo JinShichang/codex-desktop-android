@@ -61,6 +61,23 @@ proot info: vpid 1: terminated with signal 11
 会话因此优先选 chroot，PRoot 只作为无 root 时的回退。启动时会打
 `CodexChroot: desktop session backend=chroot|proot`，可据此判断实际后端。
 
+### chroot 会话的网络边界（已知限制）
+
+chroot 只解决 ptrace，不改变 SELinux 域。实测一加 13：会话能渲染界面，但登录页所有
+侧向请求失败（Statsig、`/ces/v1/rgstr`、`/wham/usage` 返回 432），表现为
+`Workspace routing is unavailable`。
+
+定位过程与结论：
+
+- 会话内的 DNS 解析直接返回 `gaierror: Temporary failure in name resolution`。
+- `getent hosts` 走的是 `/etc/hosts` 之外的查询路径，在同一个环境里能解析出
+  198.18.2.x，说明解析器配置本身没问题。
+- 从 root 身份在同样的命名空间、同样的 rootfs 里直连 DNS 服务器成功（rcode=0，
+  有应答）；改成 uid 10430 后，连 `connect()` 都返回 `EPERM`。
+- 补回应用自身的补充组（含 3003 inet）仍失败，因此**缺组不是根因**。
+- 结论：这是 `untrusted_app` 域的网络策略限制，不是本项目的代码缺陷。chroot 会话
+  因此只能保证界面可用，联网能力受 Android 域策略约束。
+
 ## 设备验收
 
 ### v76 至 v80 本地测试版
