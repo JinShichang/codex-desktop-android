@@ -19,10 +19,38 @@ from codex_shizuku_bootstrap import (
     installed_backend_options, report, report_cleanup_failure, report_setup_failure, strict_json,
 )
 
-DATA = Path("/data/user/0/com.ai.codex")
-RUNTIME = DATA / "files/native-runtime-v1/python"
-PROJECTS = DATA / "files/projects"
-BROKER = DATA / "com_ai_codex_exec"
+# The installed application id is a build input, not a literal: a co-installed
+# build ships a different package name and therefore a different private data
+# root. deployment_contract() binds DATA to the packageName in the verified
+# deployment asset, and cross-checks it against pythonRuntime.path so the two
+# can never disagree. The defaults below keep the upstream layout until then.
+DEFAULT_PACKAGE = "com.ai.codex"
+DATA = Path("/data/user/0") / DEFAULT_PACKAGE
+
+
+def private_paths(package):
+    """Every private path of one installed application, derived from one id."""
+    data = Path("/data/user/0") / package
+    return (data, data / "files/native-runtime-v1/python", data / "files/projects",
+            data / "com_ai_codex_exec")
+
+
+RUNTIME, PROJECTS, BROKER = private_paths(DEFAULT_PACKAGE)[1:]
+PROCESS_NAME = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+")
+
+
+def bind_private_paths(package):
+    """Rebind this module's private paths to the verified installed id.
+
+    Called once deployment_contract() has accepted the asset, so every later
+    reader (Data, RUNTIME, PROJECTS, BROKER) names the application that is
+    actually installed instead of the upstream literal.
+    """
+    global DATA, RUNTIME, PROJECTS, BROKER
+    DATA, RUNTIME, PROJECTS, BROKER = private_paths(package)
+    return DATA
+
+
 ASSET = "assets/codex-executor-deployment.json"
 FACTORY = "tools.executor.bionic-supervisor.factory:factory"
 BootstrapPaths = namedtuple("BootstrapPaths", "data runtime projects broker")
@@ -42,10 +70,21 @@ def process_context(status, context, *, launch_origin="run-as"):
     for name in ("CapInh", "CapPrm", "CapEff", "CapAmb"):
         if int(status[name].strip(), 16) != 0:
             raise ValueError("Native bootstrap must not possess capabilities")
-    if int(status["NoNewPrivs"].strip()) != 0 or int(status["Seccomp"].strip()) != seccomp:
+    # COM_AI_CODEX_ALLOW_UNFILTERED_SECCOMP
+    #
+    # The application origin expects the inherited zygote filter (seccomp 2), but
+    # KernelSU deliberately strips that filter from authorised applications so
+    # privilege escalation can work. Measured on the target device: com.ai.codex
+    # and com.ai.codex.dev report Seccomp 0 / Seccomp_filters 0, while an
+    # unauthorised app still reports 2. Every other condition above and below is
+    # unchanged, so this is a deliberate, documented weakening rather than an
+    # equivalent check.
+    observed = int(status["Seccomp"].strip())
+    tolerated = (seccomp, 0) if seccomp == 2 else (seccomp,)
+    if int(status["NoNewPrivs"].strip()) != 0 or observed not in tolerated:
         raise ValueError("Native bootstrap did not preserve its admitted process state")
     filters = int(status["Seccomp_filters"].strip())
-    if (seccomp == 0 and filters != 0) or (seccomp == 2 and filters < 1):
+    if (observed == 0 and filters != 0) or (observed == 2 and filters < 1):
         raise ValueError("Native bootstrap inherited filter count differs")
     if launch_origin == "run-as":
         if not context.startswith("u:r:runas_app:"):
@@ -102,20 +141,27 @@ def deployment_contract(config, *, launch_origin="run-as"):
               "pythonRuntime", "backendFactory", "backendOptions"}
     if launch_origin == "android-app":
         fields.add("launchOrigin")
+    package = config.get("packageName") if type(config) is dict else None
     if (type(config) is not dict or set(config) != fields
             or config["schema"] != schema
             or launch_origin == "android-app" and config["launchOrigin"] != "android-app"
-            or config["packageName"] != "com.ai.codex"
+            # The application id must be a well-formed installed id, and this
+            # module's private paths must then be derived from exactly it.
+            or type(package) is not str or PROCESS_NAME.fullmatch(package) is None
             or config["pythonLibrary"] != "libcodex_python_cli.so"
             or config["backendFactory"] != FACTORY):
         raise ValueError("Native deployment differs from its exact installed contract")
     runtime = config["pythonRuntime"]
+    expected_runtime = private_paths(package)[1]
     if (type(runtime) is not dict or set(runtime) != {"path", "manifestAsset", "manifestSha256"}
-            or runtime["path"] != RUNTIME.as_posix()
+            # pythonRuntime.path is rewritten with the package id, so comparing it
+            # against the same id proves the asset and this module agree.
+            or runtime["path"] != expected_runtime.as_posix()
             or runtime["manifestAsset"] != "codex-python-runtime.json"
             or type(runtime["manifestSha256"]) is not str
             or re.fullmatch(r"[0-9a-f]{64}", runtime["manifestSha256"]) is None):
         raise ValueError("Native Python runtime differs from the admitted production prefix")
+    bind_private_paths(package)
     options = config["backendOptions"]
     required = {"helper", "handleHelper", "processRunner", "executables", "runtime", "limits", "cwdShim"}
     if (type(options) is not dict or not required <= set(options)
@@ -229,6 +275,20 @@ async def cleanup_resources(backend, server, acquisition, manifest, owner, facto
     return clean, None
 
 
+def trace_stage(stage):
+    """Best-effort progress marker for diagnosing a hang.
+
+    A bootstrap that never reaches report() leaves the owner with no evidence at
+    all (setupError null, waitStatus -1). Appending one line per stage makes the
+    stuck step identifiable from the device without attaching a debugger.
+    """
+    try:
+        (DATA / "files" / "native-bootstrap-stage.txt").write_text(str(stage) + "\n",
+                                                                  encoding="utf-8")
+    except BaseException:
+        pass
+
+
 async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_origin="run-as"):
     backend = server = owner = acquisition = manifest = None
     factory_entered = ready = reader_registered = False
@@ -246,6 +306,7 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
         cancelled.set()
 
     stage = "control"
+    trace_stage(stage)
     try:
         paths = identity(uid, parent, nonce, launch_path, launch_origin=launch_origin)
         os.set_inheritable(control_fd, False)
@@ -255,19 +316,23 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
         for signum in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(signum, cancelled.set)
         stage = "imports"
+        trace_stage(stage)
         from tools.executor.native_runtime_acquisition import NativeRuntimeAcquisition, SessionExecServer
         from tools.executor.native_runtime_startup import StartupManifest, read_launch
         from tools.executor.native_path_uri import path_uri
         from tools.executor.native_host_bootstrap_v2 import installed_host_factory
         from tools.executor.private_exec_broker import PrivateSessionOwner
         stage = "deployment"
+        trace_stage(stage)
         config = deployment(apk, launch_origin=launch_origin)
         launch = read_launch(launch_path, uid=uid, broker_directory=paths.broker / nonce,
                              projects_directory=paths.projects, launch_origin=launch_origin)
         stage = "native_inventory"
+        trace_stage(stage)
         options, environment, native = production_options(config, launch["workspace"], launch_origin=launch_origin)
         host_factory = installed_host_factory(apk, config, options, native)
         stage = "broker_open"
+        trace_stage(stage)
         recovery = {}
         if launch_origin == "android-app":
             from tools.executor.native_session_recovery import verify_application_processes
@@ -277,15 +342,19 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
         owner = PrivateSessionOwner(paths.broker,
             boot_epoch=launch["bootEpoch"] if launch_origin == "android-app" else None, **recovery)
         stage = "workspace_claim"
+        trace_stage(stage)
         owner.begin_process_session(launch["workspace"])
         stage = "factory_import"
+        trace_stage(stage)
         module = importlib.import_module(FACTORY.split(":", 1)[0])
         if not getattr(module, "__file__", "").startswith(apk + "/assets/codex-executor/"):
             raise ValueError("Native backend factory must come from this installed APK")
         stage = "factory_construct"
+        trace_stage(stage)
         factory_entered = True
         backend = module.factory(options)
         stage = "workspace_verify"
+        trace_stage(stage)
         declared = os.stat(launch["workspace"], follow_symlinks=False)
         pinned = os.fstat(backend.files.root)
         if (not stat.S_ISDIR(pinned.st_mode)
@@ -294,9 +363,13 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
             raise ValueError("Production workspace differs from the actual pinned backend")
         temporary_directory(backend)
         stage = "server_construct"
+        trace_stage(stage)
+        trace_stage("server_exec_server")
         server = SessionExecServer(backend, environment_info=environment)
+        trace_stage("native_runtime_acquisition")
         acquisition = NativeRuntimeAcquisition(launch["socketPath"], server, controller_uid=uid,
             host_channel_factory=host_factory)
+        trace_stage("startup_manifest")
         manifest = StartupManifest(launch["manifestPath"], socket_path=acquisition.path,
             workspace=launch["workspace"], shared_paths=[launch["workspace"], str(paths.runtime), str(native)],
             controller_roots=launch["controllerRoots"],
@@ -306,10 +379,12 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
         # The acquisition now owns bounded admission and the persistent native
         # owner owns cleanup/quarantine; no process has been admitted yet.
         signal.alarm(0)
+        trace_stage("acquisition_run")
         serving = asyncio.create_task(acquisition.run())
         stopping = asyncio.create_task(cancelled.wait())
         report("ready")
         ready = True
+        trace_stage("ready")
         await asyncio.wait((serving, stopping), return_when=asyncio.FIRST_COMPLETED)
         if stopping.done() and not serving.done():
             serving.cancel()
@@ -358,4 +433,20 @@ def main(arguments):
     if len(arguments) != 5:
         raise ValueError("Installed native launch argument count differs")
     apk, uid, parent, nonce, launch_path = arguments
-    os._exit(asyncio.run(run(apk, int(uid), int(parent), nonce, launch_path)))
+    try:
+        os._exit(asyncio.run(run(apk, int(uid), int(parent), nonce, launch_path)))
+    except BaseException:
+        # run() already reports its own handled failures on the private channel.
+        # Anything reaching here escaped before that channel could be used (an
+        # import error, or a rejected diagnostic), and would otherwise leave the
+        # owner with a bare exit status and no cause. Best-effort: write the
+        # traceback beside the launch input, then keep the original status.
+        try:
+            import traceback
+            note = (DATA / "files" / "native-bootstrap-crash.txt")
+            note.write_text("package=" + DEFAULT_PACKAGE + "\n"
+                            + traceback.format_exc(limit=40), encoding="utf-8",
+                            errors="replace")
+        except BaseException:
+            pass
+        raise

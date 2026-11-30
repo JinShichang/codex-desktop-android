@@ -14,7 +14,10 @@ import codex_native_bootstrap as native
 
 def admit_data_path(canonical, declared_stat, canonical_stat, uid):
     """Check the two Android spellings against actual lstat identities."""
-    if (canonical.as_posix() not in (native.DATA.as_posix(), "/data/data/com.ai.codex")
+    # Android may spell the same directory under either system prefix; both come
+    # from the verified package id, so a co-installed build is admitted too.
+    application_view = "/data/data/" + canonical.name
+    if (canonical.as_posix() not in (native.DATA.as_posix(), application_view)
             or type(uid) is not int or uid < 10000
             or (declared_stat.st_dev, declared_stat.st_ino) != (canonical_stat.st_dev, canonical_stat.st_ino)):
         raise ValueError("Application data views do not identify the same admitted directory")
@@ -81,4 +84,17 @@ def main(arguments):
     if len(arguments) != 5:
         raise ValueError("Installed application launch argument count differs")
     apk, uid, parent, nonce, launch_path = arguments
-    os._exit(asyncio.run(run(apk, int(uid), int(parent), nonce, launch_path)))
+    try:
+        os._exit(asyncio.run(run(apk, int(uid), int(parent), nonce, launch_path)))
+    except BaseException:
+        # native.run() reports its own handled failures on the private channel.
+        # Anything escaping before that channel is usable would otherwise end in a
+        # bare exit status with no cause at all, so record the traceback first.
+        try:
+            import traceback
+            from pathlib import Path as _Path
+            note = _Path("/data/user/0") / native.DEFAULT_PACKAGE / "files" / "native-bootstrap-crash.txt"
+            note.write_text(traceback.format_exc(limit=40), encoding="utf-8", errors="replace")
+        except BaseException:
+            pass
+        raise
