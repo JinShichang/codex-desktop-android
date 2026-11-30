@@ -59,3 +59,8 @@ tools/executor/native_model_profiles.py text eol=lf
 tools/executor/native_path_uri.py text eol=lf
 tools/executor/native_runtime_acquisition.py text eol=lf
 tools/executor/native_session_recovery.py text eol=lf
+
+# Vendored CI configs are recorded with their upstream CRLF bytes; declaring them
+# text let the clean filter rewrite them on compare and produced 32 phantom
+# modifications after any extract of the payload. Preserve the bytes instead.
+vendor/** -text
