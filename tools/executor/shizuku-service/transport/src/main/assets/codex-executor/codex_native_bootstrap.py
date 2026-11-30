@@ -275,6 +275,20 @@ async def cleanup_resources(backend, server, acquisition, manifest, owner, facto
     return clean, None
 
 
+def trace_stage(stage):
+    """Best-effort progress marker for diagnosing a hang.
+
+    A bootstrap that never reaches report() leaves the owner with no evidence at
+    all (setupError null, waitStatus -1). Appending one line per stage makes the
+    stuck step identifiable from the device without attaching a debugger.
+    """
+    try:
+        (DATA / "files" / "native-bootstrap-stage.txt").write_text(str(stage) + "\n",
+                                                                  encoding="utf-8")
+    except BaseException:
+        pass
+
+
 async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_origin="run-as"):
     backend = server = owner = acquisition = manifest = None
     factory_entered = ready = reader_registered = False
@@ -292,6 +306,7 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
         cancelled.set()
 
     stage = "control"
+    trace_stage(stage)
     try:
         paths = identity(uid, parent, nonce, launch_path, launch_origin=launch_origin)
         os.set_inheritable(control_fd, False)
@@ -301,19 +316,23 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
         for signum in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(signum, cancelled.set)
         stage = "imports"
+        trace_stage(stage)
         from tools.executor.native_runtime_acquisition import NativeRuntimeAcquisition, SessionExecServer
         from tools.executor.native_runtime_startup import StartupManifest, read_launch
         from tools.executor.native_path_uri import path_uri
         from tools.executor.native_host_bootstrap_v2 import installed_host_factory
         from tools.executor.private_exec_broker import PrivateSessionOwner
         stage = "deployment"
+        trace_stage(stage)
         config = deployment(apk, launch_origin=launch_origin)
         launch = read_launch(launch_path, uid=uid, broker_directory=paths.broker / nonce,
                              projects_directory=paths.projects, launch_origin=launch_origin)
         stage = "native_inventory"
+        trace_stage(stage)
         options, environment, native = production_options(config, launch["workspace"], launch_origin=launch_origin)
         host_factory = installed_host_factory(apk, config, options, native)
         stage = "broker_open"
+        trace_stage(stage)
         recovery = {}
         if launch_origin == "android-app":
             from tools.executor.native_session_recovery import verify_application_processes
@@ -323,15 +342,19 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
         owner = PrivateSessionOwner(paths.broker,
             boot_epoch=launch["bootEpoch"] if launch_origin == "android-app" else None, **recovery)
         stage = "workspace_claim"
+        trace_stage(stage)
         owner.begin_process_session(launch["workspace"])
         stage = "factory_import"
+        trace_stage(stage)
         module = importlib.import_module(FACTORY.split(":", 1)[0])
         if not getattr(module, "__file__", "").startswith(apk + "/assets/codex-executor/"):
             raise ValueError("Native backend factory must come from this installed APK")
         stage = "factory_construct"
+        trace_stage(stage)
         factory_entered = True
         backend = module.factory(options)
         stage = "workspace_verify"
+        trace_stage(stage)
         declared = os.stat(launch["workspace"], follow_symlinks=False)
         pinned = os.fstat(backend.files.root)
         if (not stat.S_ISDIR(pinned.st_mode)
@@ -340,6 +363,7 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
             raise ValueError("Production workspace differs from the actual pinned backend")
         temporary_directory(backend)
         stage = "server_construct"
+        trace_stage(stage)
         server = SessionExecServer(backend, environment_info=environment)
         acquisition = NativeRuntimeAcquisition(launch["socketPath"], server, controller_uid=uid,
             host_channel_factory=host_factory)
