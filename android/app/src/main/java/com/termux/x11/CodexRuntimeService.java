@@ -858,7 +858,7 @@ public final class CodexRuntimeService extends Service {
                         for (int gid : readSupplementaryGroups()) groups.add(Integer.toString(gid));
                     } catch (Exception ignored) { }
                     started = com.ai.codex.CodexChrootChannel.start(this, root, identity.uid, identity.home,
-                            24L * 60 * 60, guestEnv, binds, guest, groups);
+                            24L * 60 * 60, guestEnv, binds, guest, groups, runtimeLog);
                 } else {
                     started = builder.start();
                 }

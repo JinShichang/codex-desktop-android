@@ -201,7 +201,7 @@ public final class CodexChrootChannel {
      */
     public static Process start(Context context, java.io.File root, int uid, String home,
             long seconds, List<String> guestEnv, List<java.io.File> extraBinds,
-            List<String> command, List<String> supplementaryGroups) throws Exception {
+            List<String> command, List<String> supplementaryGroups, java.io.File log) throws Exception {
         if (command.isEmpty())
             throw new IllegalArgumentException("Guest command is required");
         String head = command.get(0);
@@ -224,8 +224,13 @@ public final class CodexChrootChannel {
         argv.add(Long.toString(Math.max(1, seconds)));
         argv.addAll(command);
         ProcessBuilder actual = new ProcessBuilder(suPath(), "-c", shellJoin(argv));
-        // Keep stderr on the workspace's own streams: a session that fails early
-        // must stay diagnosable instead of vanishing into a merged pipe.
+        // The session must stay diagnosable: send both streams to the same runtime
+        // log the PRoot path uses, or an early exit leaves no trace at all.
+        actual.redirectErrorStream(true);
+        if (log != null) {
+            log.getParentFile().mkdirs();
+            actual.redirectOutput(ProcessBuilder.Redirect.appendTo(log));
+        }
         actual.environment().clear();
         actual.environment().put("PATH", "/system/bin");
         // The desktop session needs the app's own supplementary groups (notably
