@@ -353,6 +353,13 @@ def record_transport_digest_from_apk(apk: Path) -> bool:
 # local sources must replace them or the fix never reaches the device.
 # (payload-relative asset path, reviewed source path). The entry modules live in
 # the transport module's assets; shared executor modules live under tools/executor.
+# Guest root files this build rewrites at install time. The rootfs image is
+# prebuilt, so a reviewed change to one of these would otherwise never reach the
+# device.
+SOURCE_SYNCED_GUEST = (
+    ("usr/local/lib/codex/codex_phone_profile.py",
+     ROOT / "tools" / "runtime" / "codex_phone_profile.py"),
+)
 SOURCE_SYNCED_ASSETS = (
     ("codex-executor/codex_app_bootstrap.py",
      ROOT / "tools" / "executor" / "shizuku-service" / "transport" / "src" / "main"
@@ -380,6 +387,14 @@ def sync_source_assets() -> None:
         if not target.is_file() or target.read_bytes() != source.read_bytes():
             shutil.copy2(source, target)
             synced.append(relative)
+    # codex_phone_profile.py also ships inside the executor assets so the guest
+    # copy and the packaged copy stay identical.
+    for relative, source in SOURCE_SYNCED_GUEST:
+        target = PAYLOAD / "executor-assets" / "codex-tools" / Path(relative).name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.is_file() or target.read_bytes() != source.read_bytes():
+            shutil.copy2(source, target)
+            synced.append("codex-tools/" + Path(relative).name)
     if synced:
         log("recover", "synced reviewed executor sources: " + ", ".join(synced))
 

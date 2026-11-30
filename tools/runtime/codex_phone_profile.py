@@ -28,7 +28,11 @@ def selected_workspace(env):
     if env.get('CODEX_PHONE_CLIENT_COMPAT') != '1' or not env.get('CODEX_NATIVE_BOOTSTRAP'):
         return None
     workspace = env.get('CODEX_NATIVE_WORKSPACE', '')
-    if not re.fullmatch(r'/data/(?:data|user/\d+)/com\.ai\.codex/files/projects', workspace):
+    # The installed application id is a build input; a co-installed build has its
+    # own data root. Accept the exact shape under either Android spelling and
+    # require the id to be well formed rather than equal to the upstream literal.
+    if not re.fullmatch(r'/data/(?:data|user/\d+)/[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+/files/projects',
+                        workspace):
         raise ValueError('Native phone workspace is not the declared application project root')
     if not stat.S_ISDIR(os.lstat(workspace).st_mode):
         raise ValueError('Native phone workspace must be a real directory')
