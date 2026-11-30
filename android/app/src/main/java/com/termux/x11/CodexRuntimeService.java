@@ -815,14 +815,22 @@ public final class CodexRuntimeService extends Service {
             synchronized (lifecycleLock) {
                 if (stopping || destroyed) throw new InterruptedException("Workspace stopped");
                 if (useChroot) {
+                    // Only the guest-visible variables the PRoot argument list
+                    // declared are forwarded. Copying the whole ProcessBuilder
+                    // environment would leak Android-internal entries such as
+                    // ANDROID_SOCKET_zygote, which the launcher rejects (and which
+                    // must never reach a guest anyway).
                     List<String> guestEnv = new ArrayList<>();
-                    for (Map.Entry<String, String> entry : builder.environment().entrySet()) {
-                        // ProcessBuilder env carries the guest-visible settings the
-                        // PRoot path applied; only NAME=value entries the launcher
-                        // accepts are forwarded.
-                        if (entry.getKey().matches("[A-Za-z_][A-Za-z0-9_]*")
-                                && entry.getValue() != null && entry.getValue().indexOf('\0') < 0)
-                            guestEnv.add(entry.getKey() + "=" + entry.getValue());
+                    for (String argument : args) {
+                        if (argument.indexOf('=') <= 0) continue;
+                        String name = argument.substring(0, argument.indexOf('='));
+                        if (!name.matches("[A-Za-z_][A-Za-z0-9_]*")) continue;
+                        if (name.equals("HOME") || name.equals("USER") || name.equals("LOGNAME")
+                                || name.equals("PATH") || name.equals("LANG")
+                                || name.equals("PROOT_LOADER") || name.equals("PROOT_LOADER_32")
+                                || name.equals("PROOT_TMP_DIR") || name.equals("LD_LIBRARY_PATH")
+                                || name.equals("TMPDIR")) continue;
+                        guestEnv.add(argument);
                     }
                     // X11, the IME/URL channels and the shared tools all live on
                     // host paths; bind each of them at the same absolute path so
