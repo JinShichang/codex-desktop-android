@@ -36,6 +36,18 @@ public final class ProotEnvironment {
 
     private ProotEnvironment() {}
 
+    /**
+     * Record a probe diagnostic without ever failing the probe.
+     *
+     * <p>The host unit tests run against the stubbed {@code android.jar}, where
+     * {@code Log.i} throws, and a probe must be decided by the child's output
+     * rather than by whether logging happens to be available.
+     */
+    private static void trace(String message) {
+        try { android.util.Log.i("Codex", message); }
+        catch (RuntimeException | LinkageError ignored) { }
+    }
+
     public static final class Selection {
         public final boolean accelerated;
         public final String reason;
@@ -102,7 +114,7 @@ public final class ProotEnvironment {
         process.environment().clear(); process.environment().putAll(target.environment());
         if (accelerated) process.environment().remove(NO_SECCOMP);
         else process.environment().put(NO_SECCOMP, "1");
-        android.util.Log.i("Codex", "PRoot probe argv=" + process.command()
+        trace("PRoot probe argv=" + process.command()
                 + " env=" + process.environment() + " dir=" + process.directory());
         return process;
     }
@@ -127,7 +139,7 @@ public final class ProotEnvironment {
         try {
             child.getOutputStream().close();
             if (!child.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) {
-                android.util.Log.i("Codex", "PRoot probe timed out after " + timeoutMillis + "ms");
+                trace("PRoot probe timed out after " + timeoutMillis + "ms");
                 return new Probe(false, false);
             }
             // The exit status alone is not the result: the marker and the
@@ -144,14 +156,14 @@ public final class ProotEnvironment {
             byte[] bytes;
             try { bytes = output.get(drain, TimeUnit.MILLISECONDS); }
             catch (ExecutionException | TimeoutException error) {
-                android.util.Log.i("Codex", "PRoot probe output unavailable after exit="
+                trace("PRoot probe output unavailable after exit="
                         + child.exitValue() + ": " + error);
                 return new Probe(false, false);
             }
             String text = new String(bytes, StandardCharsets.UTF_8);
             // A failed probe otherwise reports only "both modes failed", which is
             // not actionable. Record what the child actually produced.
-            android.util.Log.i("Codex", "PRoot probe exit=" + child.exitValue()
+            trace("PRoot probe exit=" + child.exitValue()
                     + " bytes=" + bytes.length + " marker=" + text.contains(MARKER)
                     + " acceleration=" + text.contains(ACCELERATION)
                     + " tail=" + text.substring(Math.max(0, text.length() - 300)).replace('\n', '|'));

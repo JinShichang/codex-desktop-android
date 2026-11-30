@@ -1,9 +1,28 @@
 # Changelog
 
-## 2026-11-26 — 修复 PRoot 嵌套 exec 崩溃导致的启动失败
+## 2026-11-30 — chroot 桌面后端、共存构建修复与 PRoot 探测合并
 
-- 所有 Android 侧 PRoot 启动点（keyring 准备、包安装、运行环境冒烟检查、桌面会话，以及 debug 探针）统一设置 `PROOT_NO_SECCOMP=1`，改走 `PTRACE_SYSCALL` 路径。此前只有 GNU 执行器设置了该项，app 内启动均遗漏；在 zygote seccomp 过滤器下，guest 的第二次 `execve` 会让 tracee 以 `signal 11` 退出，调用方只能得到 `Private provisioning process failed: exit=255 stage=UNKNOWN code=NO_RECOGNIZED_DIAGNOSTIC`。
-- 新增 `tools/ci/test_proot_launch_environment.py`，检查每个 PRoot 启动点都关闭加速，并确认该变量不会进入 guest 环境。
+- 桌面会话优先走 chroot，PRoot 降为无 root 回退。真机实测：PRoot 在应用
+  `untrusted_app` 域里加速与兼容两种模式都死在 `signal 11`，该域不允许 tracer 需要的
+  ptrace；chroot 走 root 功能已有的 su 通道，不需要 ptrace。启动日志打出
+  `CodexChroot: desktop session backend=chroot|proot`。
+- 启用 PRoot seccomp 自动探测（后端提供）。只有实际观测到加速且嵌套 exec 通过才保留
+  加速，否则回退到 `PROOT_NO_SECCOMP=1`；两者都失败时停止，不执行安装或用户任务。
+  探测结果按库、rootfs、平台与内核缓存；探针失败时记录 exit、标记与加速横幅，不再只报
+  "两种模式均未通过"。
+- 共存包（`com.ai.codex.dev`）修复：`codex_phone_profile.py` 与两个 bootstrap 不再写死
+  上游包名，私有路径统一由已校验的应用 id 派生；构建期同步受版本管理的 executor 源码，
+  并按官方 CPython 前缀重编 `libcodex_python_cli.so`。
+- `phoneWindowMode` 不再把 `onboarding` 改写成 `app`：该值同时决定路由元素，改写后首页
+  渲染为空页（黑屏）。
+- 新增 `tools/ci/fetch-artifact.py`：HTTP Range 续传 + 退避重试 + zip 校验，替代在移动
+  网络下不可靠的 `gh run download`。
+- `.gitattributes` 声明 `vendor/** -text`，保留上游 CRLF 字节，消除每次解出载荷后出现的
+  32 处伪造行尾差异。
+- 真机状态：chroot 会话已到登录页（X11 `:2`，窗口加载完成，keyring 解锁，phone 与
+  codex_android 两个 MCP 注册成功）。登录后的 `/wham/usage` 返回 432
+  （`Workspace routing is unavailable`）与 `install-primary-runtime` 的 404 尚未处理，
+  前者需登录态复验，后者是上游未发布该 runtime。
 
 ## 2026-11-15 — IME stability and desktop high refresh
 

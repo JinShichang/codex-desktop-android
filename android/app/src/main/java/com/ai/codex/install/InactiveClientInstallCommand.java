@@ -42,7 +42,10 @@ public final class InactiveClientInstallCommand {
         builder.environment().put("PROOT_TMP_DIR",work.resolve("tmp").toString());
         builder.environment().put("TMPDIR",work.resolve("tmp").toString());
         // The installer script runs the package manager and its own helpers, so
-        // the guest execs more than once inside this filtered app process.
+        // the guest execs more than once inside this filtered app process. This
+        // is the safe default for any caller that forgets to probe;
+        // AndroidInactiveClientInstaller.prepare() is authoritative and replaces
+        // it with the measured mode for this device.
         ProotEnvironment.disableSeccompAcceleration(builder.environment());
         return builder;
     }

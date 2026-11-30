@@ -12,7 +12,7 @@
 
 [后端与环境架构](architecture.md) · [普通 UID 诊断工具](../tools/phone-probe/README.md) · [手机操控记录](phone-mcp-dshgo-port.md)
 
-## PRoot 嵌套 exec 与 seccomp 加速
+## PRoot 嵌套 exec 与 seccomp 模式选择
 
 PRoot 可用 `SECCOMP_RET_TRACE` 加速路径翻译，依赖 `PTRACE_EVENT_SECCOMP` 事件。在当前
 Android 内核上该加速路径不可靠：guest **第二次** `execve` 之后 tracee 以 `SIGSEGV` 结束，
@@ -31,11 +31,35 @@ proot info: vpid 1: terminated with signal 11
 停留在准备阶段并累计失败次数，随后运行意图转入 `suspended`，报错为
 `Private provisioning process failed: exit=255 stage=UNKNOWN code=NO_RECOGNIZED_DIAGNOSTIC`。
 
-所有 PRoot 启动点现在都通过 `ProotEnvironment.disableSeccompAcceleration` 固定设置
-`PROOT_NO_SECCOMP=1`，改用普通 `PTRACE_SYSCALL` 路径；GNU 执行器此前已在
-`tools/executor/gnu-runtime/gnu-managed-runtime.h` 中固定同一取值。
-`tools/ci/test_proot_launch_environment.py` 阻止新增启动点遗漏该设置。该变量只由 PRoot
-读取，不会进入 guest 环境（guest 环境始终由 `env -i` 显式给出），也不改变任何沙箱或权限边界。
+因此 PRoot 启动点不再无条件关闭加速，而是先跑一次真实探针再决定：
+
+- 安装准备、桌面会话和普通 Python 工具入口会执行一个固定的嵌套启动测试。只有 PRoot
+  实际报告已启用 seccomp 加速，且嵌套 exec 正常返回标记时，才保留加速；否则再验证关闭
+  加速的兼容模式，通过后才设置 `PROOT_NO_SECCOMP=1`。两种模式都失败时终止原操作，
+  不执行安装脚本或用户任务，也不把设备永久标记为"不支持"。
+- 探针复用本次要用的那套 PRoot 启动（库、rootfs、环境都相同），因此测的是真实路径，
+  而不是另一份近似环境。
+- 结果保存在应用私有目录 `files/.proot-compat/`，按系统指纹、内核、APK 原生库位置及
+  文件元数据、实际 rootfs 路径区分。更换系统、APK 原生库或运行环境会重新探测。缓存只
+  保存模式与原因，不保存账号或会话。普通 Python 工具与 Java 应用进程分开探测，避免
+  直接复用不同执行入口的结果。
+- 不使用探针的启动点（必须立即执行用户工作的场景）仍可用
+  `ProotEnvironment.disableSeccompAcceleration` 直接固定兼容路径。
+  `tools/ci/test_proot_launch_environment.py` 同时接受这两种写法，阻止新增启动点遗漏。
+
+这里关闭的仅是 PRoot 的 seccomp 加速，不会关闭 Android 的 seccomp 安全策略。受保护 GNU
+执行器原有的 `PROOT_NO_SECCOMP=1` 涉及路径转换与权限过滤顺序，继续保留。`PROOT_NO_SECCOMP`
+只由 PRoot 读取，不会进入 guest 环境（guest 环境始终由 `env -i` 显式给出），也不改变任何
+沙箱或权限边界。主机测试覆盖自动选择、兼容回退、缓存失效、超时和 Python `-I` 入口；
+具体 Android 机型的加速可用性与性能仍需实机验证。
+
+### 桌面会话：chroot 优先于 PRoot
+
+在应用的 `untrusted_app` 域里 PRoot 无论加速还是兼容模式都会死在 `signal 11`，因为该域
+不允许 tracer 需要的那次 ptrace。真机实测（一加 13、KernelSU）：同一台设备上
+`CodexChrootChannel` 的 chroot 通道不需要 ptrace，走的是 root 功能已有的 su 路径，桌面
+会话因此优先选 chroot，PRoot 只作为无 root 时的回退。启动时会打
+`CodexChroot: desktop session backend=chroot|proot`，可据此判断实际后端。
 
 ## 设备验收
 
