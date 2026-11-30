@@ -802,22 +802,6 @@ public final class CodexRuntimeService extends Service {
             List<String> openArgs = new ArrayList<>(args.subList(0, args.size() - 2));
             Map<String, String> openEnvironment = new HashMap<>(builder.environment());
             mainHandler.post(() -> { conversationCommand = openArgs; conversationEnvironment = openEnvironment; });
-    /** Supplementary GIDs of this process, read from /proc/self/status. */
-    private static int[] readSupplementaryGroups() throws java.io.IOException {
-        for (String line : java.nio.file.Files.readAllLines(
-                java.nio.file.Path.of("/proc/self/status"), java.nio.charset.StandardCharsets.US_ASCII)) {
-            if (!line.startsWith("Groups:")) continue;
-            java.util.List<Integer> result = new java.util.ArrayList<>();
-            for (String part : line.substring("Groups:".length()).trim().split("\\s+")) {
-                if (part.matches("[1-9][0-9]{0,9}")) result.add(Integer.parseInt(part));
-            }
-            int[] values = new int[result.size()];
-            for (int i = 0; i < values.length; ++i) values[i] = result.get(i);
-            return values;
-        }
-        return new int[0];
-    }
-
             File runtimeLog = new File(getFilesDir(), "runtime.log");
             builder.redirectErrorStream(true).redirectOutput(runtimeLog);
             startupStep(runtime, "正在启动 Codex 桌面进程…");
@@ -1030,4 +1014,20 @@ public final class CodexRuntimeService extends Service {
         workspaceClosed.thenRun(() -> mainHandler.post(() -> endingRuntime.shutdownAfterCleanup(
                 () -> android.os.Process.killProcess(android.os.Process.myPid()))));
     }
+    /** Supplementary GIDs of this process, read from /proc/self/status. */
+    private static int[] readSupplementaryGroups() throws java.io.IOException {
+        for (String line : java.nio.file.Files.readAllLines(
+                java.nio.file.Path.of("/proc/self/status"), java.nio.charset.StandardCharsets.US_ASCII)) {
+            if (!line.startsWith("Groups:")) continue;
+            java.util.List<Integer> result = new java.util.ArrayList<>();
+            for (String part : line.substring("Groups:".length()).trim().split("\\s+")) {
+                if (part.matches("[1-9][0-9]{0,9}")) result.add(Integer.parseInt(part));
+            }
+            int[] values = new int[result.size()];
+            for (int i = 0; i < values.length; ++i) values[i] = result.get(i);
+            return values;
+        }
+        return new int[0];
+    }
+
 }
