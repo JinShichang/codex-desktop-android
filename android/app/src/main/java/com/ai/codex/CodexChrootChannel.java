@@ -183,6 +183,73 @@ public final class CodexChrootChannel {
     }
 
     /**
+     * Start a long-lived guest process and hand it to the caller.
+     *
+     * <p>{@link #run} waits for the guest to exit and collects its output; the
+     * desktop session instead runs until the user stops it, must keep the
+     * standard streams attached, and needs the caller's environment applied
+     * inside the guest. This entry point reuses the same launcher, root
+     * validation and su resolution, but returns the live {@link Process}.
+     *
+     * <p>This is the only path that works on a device where the application
+     * process cannot trace itself: PRoot needs ptrace inside the
+     * {@code untrusted_app} domain, where both its accelerated and its
+     * compatible modes die with SIGSEGV, while real chroot needs no ptrace and
+     * is entered through the same su channel the root feature already uses.
+     *
+     * @param root       guest root, normally {@code files/debian}
+     * @param uid        guest uid; the launcher requires the app's own uid
+     * @param home       guest HOME
+     * @param seconds    wall-clock bound for the guest process
+     * @param guestEnv   extra {@code NAME=value} entries for the guest environment
+     * @param extraBinds host paths bound at the same absolute path inside the guest
+     * @param mappedBinds explicit {@code host:guest} bind pairs, for paths the guest
+     *                    must see somewhere else (the X11 socket directory at /tmp)
+     * @param command    guest command and arguments; the first must be absolute
+     * @param log        when set, both streams append to it
+     */
+    public static Process start(Context context, java.io.File root, int uid, String home,
+            long seconds, List<String> guestEnv, List<java.io.File> extraBinds,
+            List<String> mappedBinds, List<String> command, java.io.File log) throws Exception {
+        if (command.isEmpty())
+            throw new IllegalArgumentException("Guest command is required");
+        String head = command.get(0);
+        if (head.contains("/") && !head.startsWith("/"))
+            throw new IllegalArgumentException("Guest command must be absolute: " + head);
+        String guard = "codex-chroot-guard";
+        if (command.contains(guard))
+            throw new IllegalArgumentException("Guest command collides with the launcher guard");
+        for (String entry : mappedBinds) {
+            if (!entry.matches("/[^:;\\s]+:/[^:;\\s]*"))
+                throw new IllegalArgumentException("Invalid bind mapping: " + entry);
+        }
+        java.io.File launcher = installLauncher(context);
+        List<String> argv = new ArrayList<>();
+        argv.add("/system/bin/sh");
+        argv.add(launcher.getAbsolutePath());
+        argv.add(root.getAbsolutePath());
+        argv.add(Integer.toString(uid));
+        argv.add(home);
+        argv.add(Long.toString(Math.max(1, seconds)));
+        argv.addAll(command);
+        ProcessBuilder actual = new ProcessBuilder(suPath(), "-c", shellJoin(argv));
+        actual.redirectErrorStream(true);
+        if (log != null) {
+            log.getParentFile().mkdirs();
+            actual.redirectOutput(ProcessBuilder.Redirect.appendTo(log));
+        }
+        actual.environment().clear();
+        actual.environment().put("PATH", "/system/bin");
+        applyGuestEnvironment(actual, guestEnv, extraBinds);
+        if (!mappedBinds.isEmpty()) {
+            String existing = actual.environment().get("CODEX_EXTRA_BINDS");
+            actual.environment().put("CODEX_EXTRA_BINDS",
+                    String.join(";", mappedBinds) + (existing == null ? "" : ";" + existing));
+        }
+        return actual.start();
+    }
+
+    /**
      * Run one guest command feeding a credential over an anonymous pipe.
      *
      * <p>Same launch path as {@link #run}, except the credential bytes become
