@@ -794,13 +794,21 @@ public final class CodexRuntimeService extends Service {
             // Os.setenv above configures Xlorie in this process. Give the child
             // an explicit private directory too; ProcessBuilder owns its env map.
             builder.environment().put("TMPDIR", temp.getAbsolutePath());
-            // Probe the real PRoot exec path and select acceleration (or the
-            // compatible PTRACE_SYSCALL fallback) once per device, as upstream
-            // does; a fixed mode cannot fit every kernel.
-            com.ai.codex.install.ProotEnvironment.Selection prootMode =
-                    com.ai.codex.install.ProotEnvironment.prepare(
-                            builder, getFilesDir().toPath(), android.os.Build.FINGERPRINT);
-            android.util.Log.i("Codex", "PRoot seccomp: " + prootMode);
+            // PRoot cannot run inside this application's untrusted_app domain: both
+            // its accelerated and its compatible modes die with SIGSEGV here
+            // (measured: vpid 1: terminated with signal 11 for each), because that
+            // domain forbids the ptrace a tracer needs. Real chroot needs no ptrace
+            // and is entered through the same su channel the root feature already
+            // uses, so prefer it and keep PRoot as the fallback without root.
+            boolean useChroot = com.ai.codex.CodexChrootChannel.isAvailable(this);
+            android.util.Log.i("CodexChroot", "desktop session backend="
+                    + (useChroot ? "chroot" : "proot"));
+            if (!useChroot) {
+                com.ai.codex.install.ProotEnvironment.Selection prootMode =
+                        com.ai.codex.install.ProotEnvironment.prepare(
+                                builder, getFilesDir().toPath(), android.os.Build.FINGERPRINT);
+                android.util.Log.i("Codex", "PRoot seccomp: " + prootMode);
+            }
             List<String> openArgs = new ArrayList<>(args.subList(0, args.size() - 2));
             Map<String, String> openEnvironment = new HashMap<>(builder.environment());
             mainHandler.post(() -> { conversationCommand = openArgs; conversationEnvironment = openEnvironment; });
@@ -809,7 +817,48 @@ public final class CodexRuntimeService extends Service {
             startupStep(runtime, "正在启动 Codex 桌面进程…");
             synchronized (lifecycleLock) {
                 if (stopping || destroyed) throw new InterruptedException("Workspace stopped");
-                started = builder.start();
+                if (useChroot) {
+                    // Only the guest-visible variables the PRoot argument list
+                    // declared are forwarded. Copying the whole ProcessBuilder
+                    // environment would leak Android-internal entries such as
+                    // ANDROID_SOCKET_zygote, which the launcher rejects.
+                    List<String> guestEnv = new ArrayList<>();
+                    for (String argument : args) {
+                        if (argument.indexOf('=') <= 0) continue;
+                        String name = argument.substring(0, argument.indexOf('='));
+                        if (!name.matches("[A-Za-z_][A-Za-z0-9_]*")) continue;
+                        if (name.equals("HOME") || name.equals("USER") || name.equals("LOGNAME")
+                                || name.equals("PATH") || name.equals("LANG")
+                                || name.equals("PROOT_LOADER") || name.equals("PROOT_LOADER_32")
+                                || name.equals("PROOT_TMP_DIR") || name.equals("LD_LIBRARY_PATH")
+                                || name.equals("TMPDIR")) continue;
+                        guestEnv.add(argument);
+                    }
+                    // Host paths the session reaches. The X11 socket directory is
+                    // bound at the guest's own /tmp, exactly as -b temp:/tmp does
+                    // on the PRoot path, or DISPLAY=:2 connects to nothing.
+                    List<java.io.File> binds = new ArrayList<>();
+                    for (java.io.File bind : new java.io.File[] {sharedMemory, aliases,
+                            new java.io.File(getApplicationInfo().nativeLibraryDir)}) {
+                        if (bind != null && bind.exists()) binds.add(bind);
+                    }
+                    if (nativeEndpoint != null && nativeEndpoint.directNative()) {
+                        for (String shared : new String[] {nativeEndpoint.workspace(),
+                                nativeEndpoint.endpointRoot(), nativeEndpoint.pythonRoot(),
+                                nativeEndpoint.nativeRoot()}) binds.add(new java.io.File(shared));
+                    }
+                    if (localTools != null) binds.add(localTools);
+                    if (desktop != null) binds.add(new java.io.File(desktop));
+                    List<String> mapped = new ArrayList<>();
+                    mapped.add(temp.getAbsolutePath() + ":/tmp");
+                    List<String> guest = new ArrayList<>(List.of("/bin/bash", "/usr/local/bin/codex-session"));
+                    // A desktop session is long-lived; the launcher still needs a
+                    // finite bound, so allow a day and let stop() end it earlier.
+                    started = com.ai.codex.CodexChrootChannel.start(this, root, identity.uid,
+                            identity.home, 24L * 60 * 60, guestEnv, binds, mapped, guest, runtimeLog);
+                } else {
+                    started = builder.start();
+                }
                 linux = started;
                 wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Codex:workspace");
                 wakeLock.acquire();
