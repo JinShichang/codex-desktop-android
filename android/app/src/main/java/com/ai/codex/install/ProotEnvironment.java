@@ -21,6 +21,8 @@ public final class ProotEnvironment {
     static final String SCRIPT = "/bin/sh -c \"exec /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c 'printf " + MARKER + "'\"; exit $?";
     private static final String VERSION = "codex.proot.seccomp.v1";
     private static final int OUTPUT_LIMIT = 16384;
+    /** Floor for draining stdout after the probe process already exited. */
+    private static final long MIN_DRAIN_MILLIS = 4000;
     /**
      * Pin the portable PTRACE_SYSCALL path for one launch.
      *
@@ -119,11 +121,23 @@ public final class ProotEnvironment {
                 return bytes.toByteArray();
             }
         });
+        long started = System.nanoTime();
         try {
             child.getOutputStream().close();
             if (!child.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) return new Probe(false, false);
+            // The exit status alone is not the result: the marker and the
+            // acceleration banner both arrive on stdout. PRoot only closes that
+            // pipe after its tracer has reaped every tracee ("terminating all
+            // tracees on exit"), which can outlast the process exit itself.
+            // Waiting a flat second made a working compatible probe look like a
+            // failure on this device, so wait for the stream to end within what
+            // is left of the same bounded budget. Nothing here can hang: the
+            // child is already dead and the deadline is the caller's.
+            long remaining = TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+                    - (System.nanoTime() - started);
+            long drain = Math.max(MIN_DRAIN_MILLIS, TimeUnit.NANOSECONDS.toMillis(remaining));
             byte[] bytes;
-            try { bytes = output.get(1, TimeUnit.SECONDS); }
+            try { bytes = output.get(drain, TimeUnit.MILLISECONDS); }
             catch (ExecutionException | TimeoutException error) { return new Probe(false, false); }
             String text = new String(bytes, StandardCharsets.UTF_8);
             return new Probe(child.exitValue() == 0 && text.contains(MARKER), text.contains(ACCELERATION));
