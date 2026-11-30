@@ -364,9 +364,12 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
         temporary_directory(backend)
         stage = "server_construct"
         trace_stage(stage)
+        trace_stage("server_exec_server")
         server = SessionExecServer(backend, environment_info=environment)
+        trace_stage("native_runtime_acquisition")
         acquisition = NativeRuntimeAcquisition(launch["socketPath"], server, controller_uid=uid,
             host_channel_factory=host_factory)
+        trace_stage("startup_manifest")
         manifest = StartupManifest(launch["manifestPath"], socket_path=acquisition.path,
             workspace=launch["workspace"], shared_paths=[launch["workspace"], str(paths.runtime), str(native)],
             controller_roots=launch["controllerRoots"],
@@ -376,10 +379,12 @@ async def run(apk, uid, parent, nonce, launch_path, control_fd=3, *, launch_orig
         # The acquisition now owns bounded admission and the persistent native
         # owner owns cleanup/quarantine; no process has been admitted yet.
         signal.alarm(0)
+        trace_stage("acquisition_run")
         serving = asyncio.create_task(acquisition.run())
         stopping = asyncio.create_task(cancelled.wait())
         report("ready")
         ready = True
+        trace_stage("ready")
         await asyncio.wait((serving, stopping), return_when=asyncio.FIRST_COMPLETED)
         if stopping.done() and not serving.done():
             serving.cancel()
