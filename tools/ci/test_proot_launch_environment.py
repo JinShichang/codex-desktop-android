@@ -41,8 +41,13 @@ class ProotLaunchEnvironmentTest(unittest.TestCase):
     def test_every_proot_launch_disables_seccomp_acceleration(self):
         sites = list(proot_launch_sites())
         self.assertGreaterEqual(len(sites), 6, "Expected the packaged PRoot launch sites")
+        # A launch site may either pin the portable path explicitly, or defer to
+        # ProotEnvironment.prepare(), which probes this device and sets the same
+        # variable from the measured result. Requiring the literal everywhere
+        # broke the desktop session on kernels where acceleration is usable.
         missing = [path.relative_to(ROOT).as_posix() for path, text in sites
-                   if HELPER not in text and "PROOT_NO_SECCOMP" not in text]
+                   if HELPER not in text and "PROOT_NO_SECCOMP" not in text
+                   and "ProotEnvironment.prepare" not in text]
         self.assertEqual([], missing,
                          "These PRoot launches would die on a nested guest exec: " + ", ".join(missing))
 
