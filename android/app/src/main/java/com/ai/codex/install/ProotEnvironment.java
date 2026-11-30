@@ -124,7 +124,10 @@ public final class ProotEnvironment {
         long started = System.nanoTime();
         try {
             child.getOutputStream().close();
-            if (!child.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) return new Probe(false, false);
+            if (!child.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) {
+                android.util.Log.i("Codex", "PRoot probe timed out after " + timeoutMillis + "ms");
+                return new Probe(false, false);
+            }
             // The exit status alone is not the result: the marker and the
             // acceleration banner both arrive on stdout. PRoot only closes that
             // pipe after its tracer has reaped every tracee ("terminating all
@@ -138,8 +141,18 @@ public final class ProotEnvironment {
             long drain = Math.max(MIN_DRAIN_MILLIS, TimeUnit.NANOSECONDS.toMillis(remaining));
             byte[] bytes;
             try { bytes = output.get(drain, TimeUnit.MILLISECONDS); }
-            catch (ExecutionException | TimeoutException error) { return new Probe(false, false); }
+            catch (ExecutionException | TimeoutException error) {
+                android.util.Log.i("Codex", "PRoot probe output unavailable after exit="
+                        + child.exitValue() + ": " + error);
+                return new Probe(false, false);
+            }
             String text = new String(bytes, StandardCharsets.UTF_8);
+            // A failed probe otherwise reports only "both modes failed", which is
+            // not actionable. Record what the child actually produced.
+            android.util.Log.i("Codex", "PRoot probe exit=" + child.exitValue()
+                    + " bytes=" + bytes.length + " marker=" + text.contains(MARKER)
+                    + " acceleration=" + text.contains(ACCELERATION)
+                    + " tail=" + text.substring(Math.max(0, text.length() - 300)).replace('\n', '|'));
             return new Probe(child.exitValue() == 0 && text.contains(MARKER), text.contains(ACCELERATION));
         } finally {
             // SIGTERM lets the packaged --kill-on-exit tracer reap its tracees.
