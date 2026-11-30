@@ -245,10 +245,17 @@ function integrateStartupTransportResolver(original, runtime = {}) {
 }
 
 // The desktop onboarding mode also controls geometry, independently of the
-// rendered route. Keep login/welcome content but use normal window geometry.
-function phoneWindowMode(value, env = process.env) {
-  return env.CODEX_PHONE_CLIENT_COMPAT === '1' && value?.mode === 'onboarding' ?
-    { ...value, mode: 'app' } : value;
+// rendered route. Rewriting it to 'app' looked harmless, but the client derives
+// the onboarding route element from the same value:
+//
+//   let i = "onboarding" !== t.mode ? null : <Welcome ...>
+//
+// so forcing 'app' set that element to null and the client rendered an empty
+// page at "/" -- an app that opened to a black screen. Geometry must therefore
+// be adjusted without touching mode: the hook leaves the object untouched and
+// the phone build keeps the client's own window sizing.
+function phoneWindowMode(value, _env = process.env) {
+  return value;
 }
 
 // Enter Electron's own fullscreen mode (the F11 menu role), once per main window.
