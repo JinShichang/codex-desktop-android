@@ -816,7 +816,7 @@ public final class CodexRuntimeService extends Service {
                 if (stopping || destroyed) throw new InterruptedException("Workspace stopped");
                 if (useChroot) {
                     List<String> guestEnv = new ArrayList<>();
-                    for (String entry : builder.environment().entrySet()) {
+                    for (Map.Entry<String, String> entry : builder.environment().entrySet()) {
                         // ProcessBuilder env carries the guest-visible settings the
                         // PRoot path applied; only NAME=value entries the launcher
                         // accepts are forwarded.
