@@ -1,0 +1,7 @@
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+rootProject.name = 'VideoPreviewDemo'
+include ':demo', ':lorie', ':shell-loader:stub'
+def vendor = new File(providers.gradleProperty('demoWork').get(), 'inputs/vendor')
+project(':lorie').projectDir = new File(vendor, 'lorie')
+project(':shell-loader').projectDir = new File(vendor, 'shell-loader')
+project(':shell-loader:stub').projectDir = new File(vendor, 'shell-loader/stub')

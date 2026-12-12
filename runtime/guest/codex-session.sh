@@ -74,28 +74,8 @@ client_compat_args=()
 if [[ "${CODEX_PHONE_CLIENT_COMPAT:-0}" == 1 ]]; then
     client_compat_args+=(--no-sandbox --no-zygote --enable-logging=stderr)
 fi
-video_env=()
-if [[ -n "${CODEX_VIDEO_SOCKET:-}" && -S "$CODEX_VIDEO_SOCKET" ]]; then
-    va=/opt/termux-va/usr/lib/aarch64-linux-gnu
-    video_env=(env -u GALLIUM_DRIVER -u LIBGL_ALWAYS_SOFTWARE
-        "LD_LIBRARY_PATH=$va" "LD_PRELOAD=$va/libtva_drm_shim_wayland.so${LD_PRELOAD:+:$LD_PRELOAD}"
-        "__EGL_VENDOR_LIBRARY_FILENAMES=/opt/termux-va/egl-vendor.json"
-        "LIBGL_DRIVERS_PATH=$va/dri" "LIBVA_DRIVERS_PATH=$va/dri" "GBM_BACKENDS_PATH=$va/gbm"
-        LIBVA_DRIVER_NAME=termuxva MESA_LOADER_DRIVER_OVERRIDE=kgsl TERMUX_VA_GPU_BACKEND=kgsl
-        TERMUX_VA_BRIDGE=1 TERMUX_VA_X11_DRI3=1 TURNIP_KMD=kgsl "TERMUX_VA_SOCKET=$CODEX_VIDEO_SOCKET"
-        VK_DRIVER_FILES=/opt/termux-va/usr/share/vulkan/icd.d/freedreno_icd.aarch64.json)
-    va_on=VaapiVideoDecoder,VaapiVideoDecodeLinux,PlatformHEVCDecoderSupport,AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL
-    va_off=VaapiVideoMinResolutionForPerformance,PreferMappableSharedImage
-    raster=--disable-gpu-rasterization
-    if [[ "${CODEX_VIDEO_DIRECT:-0}" == 1 ]]; then
-        raster=--enable-gpu-rasterization; va_on+=,AcceleratedVideoDecodeLinuxZeroCopyGL
-    else va_off+=,AcceleratedVideoDecodeLinuxZeroCopyGL; fi
-    CODEX_GRAPHICS_CLIENT_ARGS=(--use-gl=angle --use-angle=gles-egl "$raster" "--enable-features=$va_on"
-        "--disable-features=$va_off" --enable-gpu-compositing --enable-zero-copy --enable-native-gpu-memory-buffers
-        --ignore-gpu-blocklist --hardware-video-device-path=/dev/kgsl-3d0)
-    echo "Codex video: MediaCodec/Termux:VA (direct=${CODEX_VIDEO_DIRECT:-0})"
-fi
-"${video_env[@]}" "$client_launcher" "${client_compat_args[@]}" "${CODEX_GRAPHICS_CLIENT_ARGS[@]}" --lang="${CODEX_LANGUAGE:-zh-CN}" --ozone-platform=x11 --force-device-scale-factor="${CODEX_SCALE:-1.5}" --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port="$CODEX_CDP_PORT" &
+codex_configure_video
+"${CODEX_VIDEO_ENV[@]}" "$client_launcher" "${client_compat_args[@]}" "${CODEX_GRAPHICS_CLIENT_ARGS[@]}" --lang="${CODEX_LANGUAGE:-zh-CN}" --ozone-platform=x11 --force-device-scale-factor="${CODEX_SCALE:-1.5}" --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port="$CODEX_CDP_PORT" &
 client_pid=$!
 if [[ "${CODEX_PHONE_CLIENT_COMPAT:-0}" == 1 ]]; then
     python3 -B /usr/local/lib/codex/codex_native_dialogs.py watch --pid "$client_pid" \

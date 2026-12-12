@@ -3,14 +3,20 @@ package com.ai.codex.termux;
 import java.io.IOException;
 import java.util.regex.*;
 
-/** The signed 0.174 -> 0.175 inventories differ in exactly three entries. */
+/** Reviewed inventories share the base packages. Only refresh Codex and its APT hook. */
 final class TermuxCliUpdate {
+    private static final String V4 = "5597a4fe1ffaeb412f7887a16bb148c6d25f1a149b0219883ce744639b7437f8";
+    private static final String V5 = "2797cdd37ac152bc09e29ae793b274fb4917a9cfb364552f93f7499f5f0aa718";
+    private static final String V6 = "1bd87e9197a7f1962fa6f66ac64b291b967431ffd197ca8d251a81f9bbfa4ce8";
     static final String STATUS="usr/var/lib/dpkg/status";
     static boolean supports(String from,String to){
-        return from.equals("5597a4fe1ffaeb412f7887a16bb148c6d25f1a149b0219883ce744639b7437f8")
-            &&to.equals("2797cdd37ac152bc09e29ae793b274fb4917a9cfb364552f93f7499f5f0aa718");
+        return (V4.equals(from) || V5.equals(from)) && V6.equals(to);
     }
-    static boolean changed(String name){return STATUS.equals(name)||"usr/bin/codex".equals(name)||"usr/bin/codex-code-mode-host".equals(name);}
+    static boolean changed(String name){
+        return STATUS.equals(name) || "usr/bin/codex".equals(name)
+                || "usr/bin/codex-code-mode-host".equals(name)
+                || "usr/libexec/codex/relocate_packages.py".equals(name);
+    }
     private static final Pattern RECORD=Pattern.compile("(?m)^Package: codex\r?$[^\\u0000]*?(?=\n\r?\n|\\z)");
     static String mergeStatus(String installed,String stock)throws IOException{
         Matcher old=RECORD.matcher(installed),fresh=RECORD.matcher(stock);

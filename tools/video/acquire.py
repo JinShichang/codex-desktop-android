@@ -37,6 +37,7 @@ def download(url,path,digest,bound):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for key in ('sdk','cache','output'):p.add_argument('--'+key,type=Path,required=True)
+    p.add_argument('--va-gallium',type=Path,help='Optional rebuilt KGSL KMS Mesa 27 Gallium; keeps the pinned release input')
     args=p.parse_args();args.cache.mkdir(parents=True,exist_ok=True)
     args.upstream=args.cache/'source';args.mesa_source=args.cache/'mesa-src'
     checkout(args.upstream,'termux-va',prepare.DAEMON_COMMIT,['LICENSE','common','daemon','tools','scripts'])

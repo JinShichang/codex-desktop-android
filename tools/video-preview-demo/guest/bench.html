@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>图形性能测试</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#181818;color:#e9e9ea;font:15px/1.6 system-ui;overflow:hidden}
+#app{position:fixed;inset:0;display:flex;overflow:hidden;zoom:2.1}
+@media(max-width:780px),(max-height:850px){#app{zoom:1.45}}
+aside{width:0;flex:none;overflow:hidden;transition:width .3s ease;background:#202021;z-index:5}
+.open aside{width:240px}aside section{width:240px;padding:18px}aside p{white-space:nowrap;margin:6px 0;padding:6px;border-radius:9px}aside p:nth-child(3){background:#353536}
+.float aside{width:240px;position:absolute;inset:0 auto 0 0;transform:translateX(-100%);transition:transform .3s ease;will-change:transform}
+.open.float aside{transform:none}
+main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:7px;padding:10px;border-bottom:1px solid #343434}
+button{color:#ddd;font:inherit;background:#313131;border:0;border-radius:9px;padding:5px 9px;cursor:pointer}
+#log{font-size:12px;color:#a6d9fa;min-height:24px;padding:4px 14px;white-space:nowrap;overflow:hidden}
+#chat{overflow:auto;padding:0 19px 155px;flex:1;overflow-anchor:none}
+article{max-width:760px;margin:auto}article p{margin:14px 0}
+h3{font-size:17px}.question{width:fit-content;margin:26px 0 18px auto;background:#193f77;border-radius:17px;padding:10px 16px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;border-bottom:1px solid #414141;padding:8px 2px}
+pre{background:#232323;border-radius:12px;font:13px/1.7 monospace;padding:12px;overflow:auto;color:#b7dda9}
+footer{position:absolute;bottom:12px;left:12px;right:12px;border:1px solid #484848;background:#2c2c2ccf;backdrop-filter:blur(12px);border-radius:24px;padding:13px;color:#999}
+.solid footer{background:#303030;backdrop-filter:none}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}nav button{font-size:13px;background:#414141}
+#basic{display:none;position:absolute;inset:0;overflow:hidden;background:#181818;z-index:10}
+#basic div{height:200%;background:repeating-linear-gradient(#202020,#525252 45px,#202020 90px);animation:drift .8s linear infinite alternate}
+@keyframes drift{to{transform:translateY(-25%)}}
+</style>
+<div id="app"><aside><section><strong>项目与会话</strong></section></aside><main>
+<header><button id="toggle">☰</button><b>桌面图形测试</b><span id="profile"></span></header>
+<div id="log">正在准备</div><div id="chat"></div>
+<footer>本地模拟会话 · 不连接账号<nav></nav></footer></main><div id="basic"><div></div></div></div>
+<script>
+const $=s=>document.querySelector(s), root=$('#app'), chat=$('#chat'), log=$('#log');
+$('#profile').textContent=new URL(location.href).searchParams.get('profile');
+$('#toggle').onclick=()=>root.classList.toggle('open');
+for(let i=1;i<=50;i++)$('aside section').insertAdjacentHTML('beforeend','<p>▱　桌面实验记录 '+i+'</p>');
+for(let i=1;i<=32;i++)chat.insertAdjacentHTML('beforeend','<article><div class="question">第 '+i+' 轮的测试结果怎么样？</div><h3>本地项目检查</h3><p>测试页面使用独立的示例数据。滚动经过不同高度的表格和代码块，展开左侧导航时可以观察正文宽度与换行的变化。</p><table><tr><th>项目</th><th>运行环境</th><th>状态</th></tr>'+['图形窗口','本地工具','渲染进程','静态分析','生成结果'].map(x=>'<tr><td>'+x+'</td><td>ARM64</td><td>就绪</td></tr>').join('')+'</table><p>以下命令仅用于展示排版，不会执行。</p><pre>node --version\njava -version\npython --version</pre><p>切换测试项目后，可以对比实时模糊与纯色背景，或比较两种侧栏动画。</p></article>');
+const labels={simple:'合成',scroll:'滚动',solid:'纯色',side:'侧栏',overlay:'浮层'};
+let busy=false;
+window.runBench=async(mode,ms)=>{
+ if(busy||!labels[mode])throw Error('测试正在进行或模式不支持');
+ busy=true;
+ const gaps=[],origin=chat.scrollTop;let longTasks=0;
+ const obs=new PerformanceObserver(l=>longTasks+=l.getEntries().length);
+ try{
+  log.textContent=labels[mode]+' · 测试中';root.className=mode==='overlay'?'float':mode==='solid'?'solid':'';
+  if(mode==='simple')$('#basic').style.display='block';
+  const scrolling=mode==='scroll'||mode==='solid',panel=mode==='side'||mode==='overlay';
+  chat.scrollTop=4200;
+  await new Promise(r=>setTimeout(r,350));
+  obs.observe({type:'longtask'});
+  let start=performance.now(),last=start;
+  // Only the active animation window is timed; the 350 ms mode setup above is excluded.
+  const startedAtUnixMs=Math.round(performance.timeOrigin+start);
+  await new Promise(resolve=>{
+    function frame(){
+      let now=performance.now(),t=now-start;
+      gaps.push(now-last);last=now;
+      if(t>=ms||document.hidden)return resolve();
+      if(scrolling)chat.scrollTop=4200+700*(1-Math.cos(Math.PI*t/1100));
+      if(panel)root.classList.toggle('open',Math.floor(t/670)%2===0);
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  });
+  if(document.hidden)throw Error('页面进入后台，结果无效');
+  gaps.sort((a,b)=>a-b);
+  const elapsed=Math.round(last-start),frames=gaps.length,pct=p=>+gaps[Math.floor(frames*p)].toFixed(1);
+  const endedAtUnixMs=Math.round(performance.timeOrigin+last);
+  const result={mode,startedAtUnixMs,endedAtUnixMs,elapsed,frames,p50:pct(.5),p95:pct(.95),longTasks,fps:+(frames*1000/elapsed).toFixed(1)};
+  log.textContent=labels[mode]+' · '+result.fps+' 回调/秒　P95 '+result.p95+' ms　长任务 '+longTasks;
+  summary[mode]=result.fps;
+  return result
+ }finally{
+  obs.disconnect();root.className='';$('#basic').style.display='none';chat.scrollTop=origin;busy=false
+ }
+};
+for(const [id,name] of Object.entries(labels)){
+ const b=document.createElement('button');b.textContent=name;b.disabled=true;
+ b.onclick=()=>{if(!busy)window.runBench(id,5000).catch(e=>log.textContent=e.message)};
+ $('nav').append(b)
+}
+const summary={};
+window.benchDone=()=>{
+ document.querySelectorAll('nav button').forEach(b=>b.disabled=false);
+ const b=document.createElement('button');b.textContent='汇总';
+ b.onclick=()=>{if(!busy){
+   log.style.whiteSpace='normal';
+   log.textContent='页面回调/秒（非屏幕帧率）　'+Object.entries(summary).map(([id,n])=>labels[id]+' '+n).join('　');
+ }};
+ $('nav').append(b);b.click()
+};
+</script></html>

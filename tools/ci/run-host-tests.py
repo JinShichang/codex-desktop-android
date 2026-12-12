@@ -23,6 +23,8 @@ SUITES = (
     "tools/runtime/test_phone_profile.py",
     "tests/test_provision_keyring.py",
     "tests/test_gpu_archive.py",
+    "tests/test_graphics_selection.py",
+    "tools/video/test_prepare.py",
     "tests/test_codex_keyring.py",
     "tests/test_codex_ime.py",
     "tests/test_foldable_dialogs.py",
@@ -37,6 +39,7 @@ SUITES = (
     "tools/runtime/test_android_memory.py",
     "tools/runtime/test_device_baseline.py",
     "tools/runtime/test_install_workspace_provider.py",
+    "tools/runtime/test_phone_sidebar_adapter.py",
 )
 
 

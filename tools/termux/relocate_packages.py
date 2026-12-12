@@ -60,7 +60,9 @@ def transform(data, target):
     output = io.BytesIO()
     md5sums = []
     with gzip.GzipFile(fileobj=output, mode='wb', filename='', mtime=0) as compressed:
-        with tarfile.open(fileobj=compressed, mode='w|') as destination, \
+        # Termux dpkg cannot unpack PAX extended headers. GNU format supports
+        # the long paths/link targets found in upstream packages without them.
+        with tarfile.open(fileobj=compressed, mode='w|', format=tarfile.GNU_FORMAT) as destination, \
                 tarfile.open(fileobj=io.BytesIO(members[payloads[0]]), mode='r:*') as source:
             for item in source:
                 name = item.name.removeprefix('./').lstrip('/')
@@ -91,7 +93,7 @@ def transform(data, target):
     payload = output.getvalue()
     output = io.BytesIO()
     with gzip.GzipFile(fileobj=output, mode='wb', filename='', mtime=0) as compressed:
-        with tarfile.open(fileobj=compressed, mode='w|') as destination, \
+        with tarfile.open(fileobj=compressed, mode='w|', format=tarfile.GNU_FORMAT) as destination, \
                 tarfile.open(fileobj=io.BytesIO(members[controls[0]]), mode='r:*') as source:
             for item in source:
                 name = item.name.removeprefix('./')

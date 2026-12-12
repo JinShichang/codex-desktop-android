@@ -1,0 +1,394 @@
+--- a/lorie/InitOutput.c
++++ b/lorie/InitOutput.c
+@@ -109,6 +109,7 @@
+ typedef struct {
+     LorieBuffer *buffer;
+     bool flipped, wasLocked, imported;
++    bool fdGpuUpload;
+     void *locked;
+     void *mem;
+ } LoriePixmapPriv;
+@@ -136,6 +137,7 @@
+ }
+ 
+ static Bool lorieServerDebugEnabled = FALSE;
++static Bool lorieDemoFdCopyEnabled = FALSE;
+ 
+ void OsVendorInit(void) {
+     pthread_mutexattr_t mutex_attr;
+@@ -144,6 +146,8 @@
+         return;
+ 
+     lorieServerDebugEnabled = getenv("TERMUX_X11_DEBUG") != NULL;
++    const char *demoFdCopy = getenv("DEMO_FD_COPY");
++    lorieDemoFdCopyEnabled = demoFdCopy && strcmp(demoFdCopy, "1") == 0;
+ 
+     if (-1 == (lorieScreen.stateFd = LorieBuffer_createRegion("xserver", sizeof(*lorieScreen.state)))) {
+         dprintf(2, "FATAL: Failed to allocate server state.\n");
+@@ -543,6 +547,7 @@
+ }
+ 
+ static uint64_t gpuCopyAttempts = 0, gpuCopyOffloads = 0;
++static uint64_t gpuCopyFdSources = 0, gpuCopyAhbSources = 0;
+ 
+ static CARD32 lorieFramecounter(unused OsTimerPtr timer, unused CARD32 time, unused void *arg) {
+     if (pvfb->state->renderedFrames || gpuCopyAttempts)
+@@ -550,8 +555,12 @@
+                                    : "%d frames in 5.0 seconds = %.1f FPS",
+             pvfb->state->renderedFrames, ((float) pvfb->state->renderedFrames) / 5,
+             (unsigned long long) gpuCopyOffloads, (unsigned long long) gpuCopyAttempts);
++    if (lorieServerDebugEnabled && lorieDemoFdCopyEnabled && (gpuCopyFdSources || gpuCopyAhbSources))
++        log(DEBUG, "DEMO_FD_COPY: scheduled src FD=%llu AHB=%llu in 5.0 seconds (FD texture upload + GPU draw)",
++            (unsigned long long) gpuCopyFdSources, (unsigned long long) gpuCopyAhbSources);
+     pvfb->state->renderedFrames = 0;
+     gpuCopyAttempts = gpuCopyOffloads = 0;
++    gpuCopyFdSources = gpuCopyAhbSources = 0;
+     return 5000;
+ }
+ 
+@@ -912,7 +921,15 @@
+         return FALSE;
+     }
+ 
+-    if (!(srcBuffer = lorieEnsureGpuSampleable(pixmap, LORIEBUFFER_AHARDWAREBUFFER)) ||
++    priv = LORIE_PIXMAP_PRIV_FROM_PIXMAP(pixmap);
++    // Experimental raw-FD path: mapped source rows are uploaded before GPU drawing.
++    // Destination storage remains AHardwareBuffer-backed. Keep all queue refs and fences below.
++    if (priv && priv->imported && priv->fdGpuUpload && !priv->mem && priv->buffer &&
++        LorieBuffer_description(priv->buffer)->type == LORIEBUFFER_FD)
++        srcBuffer = priv->buffer;
++    else
++        srcBuffer = lorieEnsureGpuSampleable(pixmap, LORIEBUFFER_AHARDWAREBUFFER);
++    if (!srcBuffer ||
+         !(dstBuffer = lorieEnsureGpuSampleable(dst, LORIEBUFFER_AHARDWAREBUFFER))) {
+         gpuCopyAttempts++;
+         return FALSE;
+@@ -992,6 +1009,12 @@
+     *out_serial = entry->serial;
+     gpuCopyAttempts++;
+     gpuCopyOffloads++;
++    if (lorieServerDebugEnabled && lorieDemoFdCopyEnabled) {
++        if (desc->type == LORIEBUFFER_FD)
++            gpuCopyFdSources++;
++        else
++            gpuCopyAhbSources++;
++    }
+     return TRUE;
+ }
+ 
+@@ -1113,7 +1136,9 @@
+     if (pScreenPtr->GetScreenPixmap(pScreenPtr) == pPix)
+         return index == EXA_PREPARE_DEST || (pvfb->rootGpuCopyPending && !pvfb->root.legacyDrawing);
+     return !pvfb->root.legacyDrawing && priv->buffer &&
+-           LorieBuffer_description(priv->buffer)->type == LORIEBUFFER_AHARDWAREBUFFER &&
++           (LorieBuffer_description(priv->buffer)->type == LORIEBUFFER_AHARDWAREBUFFER ||
++            (priv->imported && priv->fdGpuUpload && !priv->mem &&
++             LorieBuffer_description(priv->buffer)->type == LORIEBUFFER_FD)) &&
+            LorieBuffer_hasGpuCopyPending(priv->buffer);
+ }
+ 
+@@ -1190,6 +1215,8 @@
+ 
+     if (modifier == DRM_FORMAT_MOD_INVALID || modifier == DRM_FORMAT_MOD_LINEAR || modifier == RAW_MMAPPABLE_FD) {
+         check(!(priv->buffer = LorieBuffer_wrapFileDescriptor(width, strides[0]/4, height, AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM, fds[0], offsets[0])), "DRI3: LorieBuffer_wrapAHardwareBuffer failed.");
++        priv->fdGpuUpload = lorieDemoFdCopyEnabled && offsets[0] == 0 &&
++                            strides[0] >= (CARD32) width * 4 && strides[0] % 4 == 0;
+         screen->ModifyPixmapHeader(pixmap, width, height, 0, 0, strides[0], NULL);
+         if (lorieServerDebugEnabled)
+             log(INFO, "DRI3: imported raw fd, modifier %llu, %ux%u stride %u", (unsigned long long) modifier, width, height, strides[0]);
+--- a/lorie/buffer.c
++++ b/lorie/buffer.c
+@@ -483,24 +483,37 @@
+     }
+ }
+ 
+-__LIBC_HIDDEN__ void LorieBuffer_bindTexture(LorieBuffer *buffer) {
++__LIBC_HIDDEN__ void LorieBuffer_bindTextureRows(LorieBuffer *buffer, int32_t firstRow, int32_t endRow) {
+     if (!buffer)
+         return;
+ 
+     glBindTexture(GL_TEXTURE_2D, buffer->id);
+     if (buffer->desc.type == LORIEBUFFER_FD) {
++        // GLES2 has no unpack row length: retain the complete stride, without CPU staging.
++        if (buffer->desc.height <= 0 || buffer->desc.stride <= 0 || !buffer->desc.data)
++            return;
++        firstRow = firstRow < 0 ? 0 : firstRow > buffer->desc.height ? buffer->desc.height : firstRow;
++        endRow = endRow < 0 ? 0 : endRow > buffer->desc.height ? buffer->desc.height : endRow;
++        if (firstRow >= endRow)
++            return;
++        const uint8_t *pixels = (const uint8_t *) buffer->desc.data +
++                                (size_t) firstRow * (size_t) buffer->desc.stride * 4;
+         int ret = lorieDmaBufCpuSync(buffer->fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ, &buffer->fdSyncKind);
+         if (ret) {
+             dprintf(2, "DMA-BUF renderer CPU access failed: %s\n", strerror(ret));
+             abort();
+         }
+-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, buffer->desc.stride, buffer->desc.height, buffer->desc.format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? GL_BGRA_EXT : GL_RGBA, GL_UNSIGNED_BYTE, buffer->desc.data);
++        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, firstRow, buffer->desc.stride, endRow - firstRow, buffer->desc.format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? GL_BGRA_EXT : GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+         ret = lorieDmaBufCpuSync(buffer->fd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ, &buffer->fdSyncKind);
+         if (ret) {
+             dprintf(2, "DMA-BUF renderer CPU access completion failed: %s\n", strerror(ret));
+             abort();
+         }
+     }
++}
++
++__LIBC_HIDDEN__ void LorieBuffer_bindTexture(LorieBuffer *buffer) {
++    LorieBuffer_bindTextureRows(buffer, 0, buffer ? buffer->desc.height : 0);
+ }
+ 
+ __LIBC_HIDDEN__ unsigned int LorieBuffer_getGLTextureId(LorieBuffer *buffer) {
+--- a/lorie/buffer.h
++++ b/lorie/buffer.h
+@@ -185,6 +185,13 @@
+ void LorieBuffer_bindTexture(LorieBuffer* _Nullable buffer);
+ 
+ /**
++ * Bind the texture and, for an FD buffer, upload stride-wide rows [firstRow, endRow).
++ * Row limits are clamped to buffer height; empty intervals bind without uploading.
++ * AHardwareBuffer textures are bound unchanged. Must be called on the GL thread.
++ */
++void LorieBuffer_bindTextureRows(LorieBuffer* _Nullable buffer, int32_t firstRow, int32_t endRow);
++
++/**
+  * Get the GL texture id the buffer is attached to (see LorieBuffer_attachToGL).
+  * Returns 0 if the buffer was not attached to GL yet.
+  *
+--- a/lorie/renderer.cpp
++++ b/lorie/renderer.cpp
+@@ -25,9 +25,11 @@
+ #include <dlfcn.h>
+ #include <cmath>
+ #include <cstring>
++#include <cstdlib>
+ #include <sys/mman.h>
+ #include <sys/socket.h>
+ #include <unistd.h>
++#include <time.h>
+ #include "list.h"
+ #include "lorie.h"
+ #include "client-writer.h"
+@@ -37,6 +39,51 @@
+ 
+ #define log(...) __android_log_print(ANDROID_LOG_DEBUG, "gles-renderer", __VA_ARGS__)
+ #define loge(...) __android_log_print(ANDROID_LOG_ERROR, "gles-renderer", __VA_ARGS__)
++
++// Demo-only renderer instrumentation. Read flags per draw so app-process profile changes apply.
++static bool demoEnvEnabled(const char *name) {
++    const char *value = getenv(name);
++    return value && strcmp(value, "1") == 0;
++}
++
++static uint64_t demoMonotonicNs() {
++    struct timespec now;
++    return clock_gettime(CLOCK_MONOTONIC, &now) == 0
++           ? (uint64_t) now.tv_sec * 1000000000ULL + (uint64_t) now.tv_nsec : 0;
++}
++
++static uint64_t demoElapsedNs(uint64_t start) {
++    uint64_t end = demoMonotonicNs();
++    return start && end >= start ? end - start : 0;
++}
++
++struct DemoX11Timing {
++    uint64_t frames, copyFrames;
++    uint64_t totalNs[4], maxNs[4];
++    bool skipPrewarm;
++};
++
++static void demoRecordX11Timing(DemoX11Timing *timing, const uint64_t samples[4], bool copied) {
++    for (int i = 0; i < 4; i++) {
++        timing->totalNs[i] += samples[i];
++        if (samples[i] > timing->maxNs[i]) timing->maxNs[i] = samples[i];
++    }
++    timing->copyFrames += copied ? 1 : 0;
++    if (++timing->frames != 240) return;
++    const double divisor = 240.0 * 1000.0;
++    __android_log_print(ANDROID_LOG_INFO, "gles-renderer",
++        "DEMO_X11_TIMING frames=240 copy_frames=%llu skip_prewarm=%d unit=us "
++        "copy_avg=%.1f copy_max=%.1f primary_wait_avg=%.1f primary_wait_max=%.1f "
++        "swap_avg=%.1f swap_max=%.1f prewarm_avg=%.1f prewarm_max=%.1f",
++        (unsigned long long) timing->copyFrames, timing->skipPrewarm,
++        (double) timing->totalNs[0] / divisor, (double) timing->maxNs[0] / 1000.0,
++        (double) timing->totalNs[1] / divisor, (double) timing->maxNs[1] / 1000.0,
++        (double) timing->totalNs[2] / divisor, (double) timing->maxNs[2] / 1000.0,
++        (double) timing->totalNs[3] / divisor, (double) timing->maxNs[3] / 1000.0);
++    bool skipPrewarm = timing->skipPrewarm;
++    *timing = {};
++    timing->skipPrewarm = skipPrewarm;
++}
+ 
+ static GLuint createProgram(const char* p_vertex_source, const char* p_fragment_source);
+ 
+@@ -762,6 +809,8 @@
+     uint64_t lastSerial = 0;
+     uint64_t boundDstId = 0;
+     GLint prevViewport[4];
++    // Renderer-thread-only totals, emitted once per 240 FD copies without requiring DEBUG.
++    static uint64_t fdCopyCount = 0, fdUploadedRows = 0, fdFullRows = 0, fdSubmitNs = 0;
+ 
+     if (!state || state->gpuCopyQueue.readIndex == state->gpuCopyQueue.writeIndex)
+         return 0;
+@@ -780,6 +829,10 @@
+             const LorieBuffer_Desc *srcDesc = LorieBuffer_description(src);
+             const LorieBuffer_Desc *dstDesc = LorieBuffer_description(dst);
+             int i;
++            bool fdCopy = srcDesc->type == LORIEBUFFER_FD;
++            int firstRow = srcDesc->height, endRow = 0;
++            struct timespec submitStart = {};
++            bool submitTimed = fdCopy && clock_gettime(CLOCK_MONOTONIC, &submitStart) == 0;
+ 
+             if (!fboSetUp) {
+                 glGetIntegerv(GL_VIEWPORT, prevViewport);
+@@ -808,7 +861,25 @@
+                 }
+             }
+ 
+-            LorieBuffer_bindTexture(src);
++            if (fdCopy) {
++                // Copy rectangles use source coordinates; offsets affect only the GPU destination.
++                // Merge disjoint rectangles into one clamped y band, retaining the full row stride.
++                for (i = 0; i < entry.numRects; i++) {
++                    const LorieGpuCopyRect &r = entry.rects[i];
++                    if (r.x1 >= r.x2 || r.y1 >= r.y2)
++                        continue;
++                    int y1 = r.y1 < 0 ? 0 : r.y1 > srcDesc->height ? srcDesc->height : r.y1;
++                    int y2 = r.y2 < 0 ? 0 : r.y2 > srcDesc->height ? srcDesc->height : r.y2;
++                    if (y1 < y2) {
++                        if (y1 < firstRow) firstRow = y1;
++                        if (y2 > endRow) endRow = y2;
++                    }
++                }
++                if (firstRow >= endRow)
++                    firstRow = endRow = 0;
++                LorieBuffer_bindTextureRows(src, firstRow, endRow);
++            } else
++                LorieBuffer_bindTexture(src);
+             {
+                 if (lorieDebugEnabled && (srcSizeLogCount++ & 15) == 0 && srcDesc->buffer) {
+                     AHardwareBuffer_Desc realSrcDesc;
+@@ -839,6 +910,19 @@
+                     LorieBuffer_getGLTextureId(src), LorieBuffer_getGLTextureId(dst), needsSwizzle);
+                 drawRegion(0, x0, y0, x1, y1, u0, v0, u1, v1, needsSwizzle);
+             }
++            if (fdCopy) {
++                struct timespec submitEnd;
++                if (submitTimed && clock_gettime(CLOCK_MONOTONIC, &submitEnd) == 0)
++                    fdSubmitNs += (uint64_t) ((int64_t) (submitEnd.tv_sec - submitStart.tv_sec) * 1000000000LL +
++                                             submitEnd.tv_nsec - submitStart.tv_nsec);
++                fdUploadedRows += (uint64_t) (endRow - firstRow);
++                fdFullRows += srcDesc->height > 0 ? (uint64_t) srcDesc->height : 0;
++                if (++fdCopyCount % 240 == 0)
++                    __android_log_print(ANDROID_LOG_INFO, "gles-renderer",
++                        "DEMO_FD_COPY rows copies=%llu uploaded=%llu full=%llu submit_avg_us=%.1f (CPU upload+draw submission, excludes fence)",
++                        (unsigned long long) fdCopyCount, (unsigned long long) fdUploadedRows,
++                        (unsigned long long) fdFullRows, (double) fdSubmitNs / (double) fdCopyCount / 1000.0);
++            }
+         }
+ 
+         lastSerial = entry.serial;
+@@ -893,11 +977,6 @@
+     const LorieBuffer_Desc *desc = nullptr;
+     EGLSync fence;
+ 
+-    // Early returns below skip the applyPendingGpuCopiesLocked() call further down, which would
+-    // stall copies queued for windows unrelated to root while root itself isn't ready yet.
+-    if (state->gpuCopyQueue.readIndex != state->gpuCopyQueue.writeIndex)
+-        applyPendingGpuCopies();
+-
+     // The buffer will not be released until this function ends, but main thread can modify buffer list
+     pthread_spin_lock(&bufferLock);
+     LorieBuffer *buffer = LorieBufferList_findById(&buffers, state->rootWindowTextureID);
+@@ -909,6 +988,8 @@
+     pthread_spin_unlock(&bufferLock);
+     if (!buffer) {
+         log("Buffer %llu not found", state->rootWindowTextureID);
++        // bufferLock is released above; the standalone drain takes state->lock itself.
++        applyPendingGpuCopies();
+         return;
+     }
+ 
+@@ -925,8 +1006,20 @@
+         // retrying this same mismatch instead of waiting for the buffer of the requested size.
+         state->drawRequested = FALSE;
+         *waitingForBuffers = true;
++        // Copies for other windows still need completion while root waits for resize.
++        applyPendingGpuCopies();
+         return;
+     }
++
++    const bool skipPrewarm = demoEnvEnabled("DEMO_SKIP_PREWARM");
++    const bool timingEnabled = demoEnvEnabled("DEMO_X11_TIMING");
++    // Only this renderer thread touches its batch; no new shared locks or cross-thread writes.
++    static thread_local DemoX11Timing timing;
++    if (!timingEnabled || timing.skipPrewarm != skipPrewarm)
++        timing = {};
++    timing.skipPrewarm = skipPrewarm;
++    uint64_t timingSamples[4] = {};
++    uint64_t timingStart;
+ 
+     int surfaceH = ANativeWindow_getHeight(win);
+     int surfaceW = ANativeWindow_getWidth(win);
+@@ -1010,7 +1103,9 @@
+     // We should signal X server to not use root window while we actively copy it
+     lorie_mutex_lock(&state->lock, &state->lockingPid);
+     // Share this draw's flush+fence below instead of a separate round trip per frame.
++    timingStart = timingEnabled ? demoMonotonicNs() : 0;
+     uint64_t gpuCopySerial = applyPendingGpuCopiesLocked();
++    if (timingEnabled) timingSamples[0] = demoElapsedNs(timingStart);
+     state->drawRequested = FALSE;
+ 
+     LorieBuffer_bindTexture(buffer);
+@@ -1037,9 +1132,12 @@
+     drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
+     glFlush();
+ 
++    // This primary fence always protects source/root buffer lifetime, including skip-prewarm mode.
+     // Wait until root window drawing is finished before giving control back to X server
++    timingStart = timingEnabled ? demoMonotonicNs() : 0;
+     eglClientWaitSyncKHR(egl_display, fence, 0, EGL_FOREVER);
+     eglDestroySyncKHR(egl_display, fence);
++    if (timingEnabled) timingSamples[1] = demoElapsedNs(timingStart);
+     if (gpuCopySerial) {
+         __atomic_store_n(&state->gpuCopyQueue.completedSerial, gpuCopySerial, __ATOMIC_RELEASE);
+     }
+@@ -1048,19 +1146,28 @@
+     if (gpuCopySerial)
+         notifyGpuCopyDone();
+ 
++    timingStart = timingEnabled ? demoMonotonicNs() : 0;
+     if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE)
+         printEglError("Failed to swap buffers", __LINE__);
+-
+-    // Perform a little drawing operation to make sure the next buffer is ready on the next invocation of drawing
+-    glEnable(GL_SCISSOR_TEST);
+-    glScissor(0, 0, 1, 1);
+-    glClearColor(0, 0, 0, 0);
+-    glClear(GL_COLOR_BUFFER_BIT);
+-    glDisable(GL_SCISSOR_TEST);
+-    fence = eglCreateSyncKHR(egl_display, EGL_SYNC_FENCE_KHR, nullptr);
+-    eglClientWaitSyncKHR(egl_display, fence, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, EGL_FOREVER);
+-    eglDestroySyncKHR(egl_display, fence);
+-
++    if (timingEnabled) timingSamples[2] = demoElapsedNs(timingStart);
++
++    // Optional demo experiment: skip only the post-swap next-buffer prewarm.
++    // The primary fence, completedSerial publication, unlock, and notification above stay intact.
++    if (!skipPrewarm) {
++        timingStart = timingEnabled ? demoMonotonicNs() : 0;
++        // Perform a little drawing operation to make sure the next buffer is ready on the next invocation of drawing
++        glEnable(GL_SCISSOR_TEST);
++        glScissor(0, 0, 1, 1);
++        glClearColor(0, 0, 0, 0);
++        glClear(GL_COLOR_BUFFER_BIT);
++        glDisable(GL_SCISSOR_TEST);
++        fence = eglCreateSyncKHR(egl_display, EGL_SYNC_FENCE_KHR, nullptr);
++        eglClientWaitSyncKHR(egl_display, fence, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, EGL_FOREVER);
++        eglDestroySyncKHR(egl_display, fence);
++        if (timingEnabled) timingSamples[3] = demoElapsedNs(timingStart);
++    }
++
++    if (timingEnabled) demoRecordX11Timing(&timing, timingSamples, gpuCopySerial != 0);
+     state->renderedFrames++;
+ }
+ 

@@ -1,0 +1,41 @@
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -1572,6 +1572,7 @@
+    simple_mtx_t dt_lock;
+ 
+    bool device_lost;
++   bool kgsl_no_kms;
+    int drm_fd;
+ #ifdef HAVE_LIBDRM
+    struct renderonly *ro;
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -4351,6 +4351,16 @@
+       return NULL;
+ 
+    ret->drm_fd = os_dupfd_cloexec(fd);
++#ifdef __linux__
++   /* KGSL is not a KMS device. Keep the real fd for all other uses. */
++   struct stat device, kgsl;
++   ret->kgsl_no_kms = zink_driverid(ret) == VK_DRIVER_ID_MESA_TURNIP &&
++                      fstat(fd, &device) == 0 && S_ISCHR(device.st_mode) &&
++                      stat("/dev/kgsl-3d0", &kgsl) == 0 &&
++                      device.st_rdev == kgsl.st_rdev;
++   if (ret->kgsl_no_kms)
++      mesa_logi("Demo: KGSL screen without KMS handles");
++#endif
+ #ifdef HAVE_LIBDRM
+    ret->ro = ro;
+ #else
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -2723,7 +2723,8 @@
+       struct zink_resource_object *obj = res->obj;
+ 
+ #if !defined(_WIN32)
+-      if (whandle->type == WINSYS_HANDLE_TYPE_KMS && screen->drm_fd == -1) {
++      if (whandle->type == WINSYS_HANDLE_TYPE_KMS &&
++          (screen->drm_fd == -1 || screen->kgsl_no_kms)) {
+          whandle->handle = -1;
+       } else {
+          if (!res->obj->exportable) {

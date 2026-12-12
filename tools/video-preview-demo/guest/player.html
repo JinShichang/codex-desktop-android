@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src file:">
+<title>视频解码测试</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#151719;color:#eee}
+body{margin:0;display:flex;flex-direction:column;height:100vh}
+video{display:block;width:100%;background:black;flex:1;min-height:0;object-fit:contain}
+footer{padding:.7em 1em;line-height:1.55} #error{color:#ffaf9f}
+</style>
+<video id="video" controls playsinline autoplay></video>
+<footer><span id="mode"></span> · <span id="decoder">等待解码器</span> · <span id="frames">等待画面</span><div id="error" role="status"></div></footer>
+<script>
+const opts=new URLSearchParams(location.search), file=opts.get('file');
+const video=document.getElementById('video'), errorBox=document.getElementById('error');
+const mode=document.getElementById('mode'),decoder=document.getElementById('decoder'),frames=document.getElementById('frames');
+mode.textContent=opts.get('mode')==='va'?'Termux:VA 模式':'软件对照';
+let presented=0,mediaTime=0,firstFrame=null,firstPlaying=null,finish=null,waits=0,seeks=0,lastLabel=-Infinity;
+video.addEventListener('playing',()=>{if(firstPlaying===null) firstPlaying=performance.now();});
+video.addEventListener('waiting',()=>{if(firstPlaying!==null) waits++;});
+video.addEventListener('seeking',()=>{seeks++;});
+video.addEventListener('ended',()=>{finish=performance.now();});
+video.addEventListener('error',()=>{errorBox.textContent='播放失败：'+(video.error?.message || '视频格式或解码器不可用')});
+function checkPicture() {
+  if(video.error || video.currentTime<0.8) return;
+  if(!video.videoWidth) errorBox.textContent='播放时间已前进，Chromium 仍未报告视频尺寸或画面。';
+  else if(!presented) errorBox.textContent='已读到视频尺寸，尚未呈现第一帧。';
+  else errorBox.textContent='';
+}
+video.addEventListener('timeupdate',checkPicture);
+video.addEventListener('ended',checkPicture);
+function update(now,meta) {
+  presented=meta.presentedFrames; mediaTime=meta.mediaTime;
+  if(firstFrame===null) firstFrame=now;
+  if(now-lastLabel>=500){
+    if(!video.error && errorBox.textContent)errorBox.textContent='';
+    frames.textContent=video.videoWidth+' × '+video.videoHeight+' · 已呈现 '+presented+' 帧';
+    lastLabel=now;
+  }
+  video.requestVideoFrameCallback(update);
+}
+if(video.requestVideoFrameCallback) video.requestVideoFrameCallback(update);
+window.previewSetDecoder=(name,platform)=>{
+  if(name)decoder.textContent=String(name)+(String(platform)==='true'?'（平台解码）':String(platform)==='false'?'（软件解码）':'');
+};
+function pictureBounds() {
+  const b=video.getBoundingClientRect();
+  if(!video.videoWidth || !video.videoHeight || !innerWidth || !innerHeight)return null;
+  const factor=Math.min(b.width/video.videoWidth,b.height/video.videoHeight);
+  const w=video.videoWidth*factor,h=video.videoHeight*factor;
+  return [(b.left+(b.width-w)/2)/innerWidth,(b.top+(b.height-h)/2)/innerHeight,w/innerWidth,h/innerHeight];
+}
+window.previewStats=()=>({presented,mediaTime,total:video.getVideoPlaybackQuality().totalVideoFrames,
+  dropped:video.getVideoPlaybackQuality().droppedVideoFrames,paused:video.paused,ended:video.ended,
+  ready:video.readyState,network:video.networkState,width:video.videoWidth,height:video.videoHeight,
+  time:video.currentTime,duration:video.duration,rate:video.playbackRate,seeks,waits,
+  firstFrameMs:firstFrame,firstPlayingMs:firstPlaying,finishMs:finish,observedMs:performance.now(),
+  picture:video.paused?pictureBounds():null,
+  error:video.error?(video.error.message || 'MediaError '+video.error.code):null});
+if(/^input\.[a-z0-9]{1,8}$/.test(file || '')) video.src='file:///media-input/'+file;
+else errorBox.textContent='请返回重新选择视频。';
+</script></html>

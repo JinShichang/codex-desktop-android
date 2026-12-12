@@ -1,0 +1,46 @@
+bin -> usr/bin
+sbin -> usr/sbin
+lib -> usr/lib
+etc
+usr/bin
+usr/sbin
+usr/libexec
+usr/lib/aarch64-linux-gnu
+usr/lib/ld-linux-aarch64.so.1 -> aarch64-linux-gnu/ld-linux-aarch64.so.1
+usr/lib/locale
+usr/lib/python3
+usr/lib/python3.13
+usr/lib/pulse-17.0+dfsg1
+usr/share/X11
+usr/share/alsa
+usr/share/dbus-1
+usr/share/drirc.d
+usr/share/fontconfig
+usr/share/fonts/truetype/dejavu
+usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+usr/share/glib-2.0
+usr/share/gtk-3.0
+usr/share/mime
+usr/share/pulseaudio
+usr/share/vulkan
+usr/share/common-licenses
+usr/lib/chatgpt/ChatGPT
+usr/lib/chatgpt/LICENSES.chromium.html
+usr/lib/chatgpt/browser_crashpad_handler
+usr/lib/chatgpt/chrome_100_percent.pak
+usr/lib/chatgpt/chrome_200_percent.pak
+usr/lib/chatgpt/icudtl.dat
+usr/lib/chatgpt/libEGL.so
+usr/lib/chatgpt/libGLESv2.so
+usr/lib/chatgpt/libqt5_shim.so
+usr/lib/chatgpt/libqt6_shim.so
+usr/lib/chatgpt/libvulkan.so.1
+usr/lib/chatgpt/libvk_swiftshader.so
+usr/lib/chatgpt/locales/en-US.pak
+usr/lib/chatgpt/locales/zh-CN.pak
+usr/lib/chatgpt/owl-shell-runtime.json
+usr/lib/chatgpt/resources.pak
+usr/lib/chatgpt/snapshot_blob.bin
+usr/lib/chatgpt/v8_context_snapshot.bin
+usr/lib/chatgpt/version
+usr/lib/chatgpt/vk_swiftshader_icd.json

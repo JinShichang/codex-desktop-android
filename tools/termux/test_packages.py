@@ -1,18 +1,33 @@
 """Exercise prefix relocation with real archive formats, including retries."""
 import hashlib
+import gzip
 import io
 import tarfile
 import unittest
 import relocate_packages as packages
 
 
-def tar(entries):
+def tar(entries, *, format=tarfile.PAX_FORMAT):
     output=io.BytesIO()
-    with tarfile.open(fileobj=output,mode='w:gz') as archive:
+    with tarfile.open(fileobj=output,mode='w:gz',format=format) as archive:
         for name,body in entries:
-            info=tarfile.TarInfo(name);info.size=len(body)
-            archive.addfile(info,io.BytesIO(body))
+            info=name if isinstance(name,tarfile.TarInfo) else tarfile.TarInfo(name)
+            if info.isfile(): info.size=len(body)
+            archive.addfile(info,io.BytesIO(body) if info.isfile() else None)
     return output.getvalue()
+
+
+def raw_header_types(archive):
+    """Inspect physical headers: tarfile's reader normally hides PAX entries."""
+    data=gzip.decompress(archive)
+    offset=0
+    result=[]
+    while data[offset:offset+512].strip(b'\0'):
+        header=data[offset:offset+512]
+        result.append(header[156:157])
+        size=int(header[124:136].strip(b'\0 '),8)
+        offset+=512+((size+511)//512)*512
+    return result
 
 
 class RelocationTests(unittest.TestCase):
@@ -50,6 +65,41 @@ class RelocationTests(unittest.TestCase):
         raw=self.deb()
         bad=packages.ar_archive(list(packages.ar_members(raw))+[('data.tar.gz',b'other')])
         with self.assertRaises(ValueError): packages.transform(bad,'/data/data/com.ai.codex/env')
+
+    def test_pax_input_becomes_dpkg_compatible_gnu_archives(self):
+        target='/data/data/com.ai.codex/env'
+        original=packages.ORIGINAL.lstrip('/')
+        name=original+'/usr/share/example/'+('long-name-'*15)+'.txt'
+        body=(packages.ORIGINAL+'/usr/lib/example').encode()
+        regular=tarfile.TarInfo(name)
+        regular.mode=0o755;regular.uid=123;regular.gid=456;regular.mtime=1700000000.125
+        symbolic=tarfile.TarInfo(original+'/usr/lib/example-symbolic')
+        symbolic.type=tarfile.SYMTYPE;symbolic.linkname='/'+name
+        hard=tarfile.TarInfo(original+'/usr/lib/example-hard')
+        hard.type=tarfile.LNKTYPE;hard.linkname=name
+        control=tarfile.TarInfo('control');control.mtime=1700000000.125
+        source=packages.ar_archive([('debian-binary',b'2.0\n'),
+            ('control.tar.gz',tar([(control,b'Package: example\nVersion: 1\nArchitecture: aarch64\n'),('md5sums',b'old\n')])),
+            ('data.tar.gz',tar([(regular,body),(symbolic,b''),(hard,b'')]))])
+        source_members=dict(packages.ar_members(source))
+        self.assertIn(b'x',raw_header_types(source_members['data.tar.gz']))
+        self.assertIn(b'x',raw_header_types(source_members['control.tar.gz']))
+        transformed=packages.transform(source,target)
+        members=dict(packages.ar_members(transformed))
+        for archive_name in ('control.tar.gz','data.tar.gz'):
+            with self.subTest(archive=archive_name):
+                self.assertNotIn(b'x',raw_header_types(members[archive_name]))
+                self.assertNotIn(b'g',raw_header_types(members[archive_name]))
+        self.assertIn(b'L',raw_header_types(members['data.tar.gz']))
+        self.assertIn(b'K',raw_header_types(members['data.tar.gz']))
+        relocated=name.replace(original,target.lstrip('/'),1)
+        with tarfile.open(fileobj=io.BytesIO(members['data.tar.gz'])) as archive:
+            item=archive.getmember(relocated)
+            self.assertEqual(archive.extractfile(item).read(),body.replace(packages.ORIGINAL.encode(),target.encode()))
+            self.assertEqual((item.mode,item.uid,item.gid,item.mtime),(0o755,123,456,1700000000))
+            self.assertEqual(archive.getmember(target.lstrip('/')+'/usr/lib/example-symbolic').linkname,'/'+relocated)
+            self.assertEqual(archive.getmember(target.lstrip('/')+'/usr/lib/example-hard').linkname,relocated)
+        self.assertEqual(packages.transform(transformed,target),transformed)
 
 
 if __name__=='__main__': unittest.main()

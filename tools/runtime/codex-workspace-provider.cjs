@@ -132,17 +132,46 @@ async function validate(root, { execute = false } = {}) {
 function nativeInstructions(paths, options, original) {
   if (!selected()) return original(paths, options);
   if (process.env.CODEX_TERMUX === '1') {
-    const prefix = process.env.CODEX_TERMUX_PREFIX;
-    if (typeof prefix !== 'string' || !prefix.startsWith('/data/') || !prefix.endsWith('/usr'))
-      throw Error('The embedded Termux prefix is unavailable');
-    return 'Project commands run in the embedded Android Termux environment under the ordinary application UID. ' +
-      `Shell: ${prefix}/bin/bash. Node.js: ${prefix}/bin/node. Python: ${prefix}/bin/python3. ` +
-      `Git: ${prefix}/bin/git. Search: ${prefix}/bin/rg. ` +
-      'Use the physical project directory as cwd. Debian hosts the desktop interface only; ' +
-      'desktop Linux dependency bundles do not describe the Android command runtime. ' +
-      'Use Android-compatible packages for native dependencies. Device Root operations use the separately authorized Android bridge.';
+    return termuxEnvironmentInstructions();
   }
   return original(paths, options);
+}
+
+const TERMUX_INSTRUCTIONS_START = '<codex_android_termux_environment>';
+const TERMUX_INSTRUCTIONS_END = '</codex_android_termux_environment>';
+
+function termuxEnvironmentInstructions(env = process.env) {
+  const prefix = env.CODEX_TERMUX_PREFIX;
+  if (typeof prefix !== 'string' || !/^\/data\/(?:data|user\/\d+)\/[A-Za-z0-9_.]+\/env\/usr$/.test(prefix))
+    throw Error('The embedded Termux prefix is unavailable');
+  return `${TERMUX_INSTRUCTIONS_START}\n` +
+    'Project commands run in the embedded Android Termux environment under the ordinary application UID.\n' +
+    `PREFIX=${prefix}. Shell: ${prefix}/bin/bash. Package manager: ${prefix}/bin/pkg (${prefix}/bin/apt-get).\n` +
+    `Node.js: ${prefix}/bin/node. Python: ${prefix}/bin/python3. Git: ${prefix}/bin/git. Search: ${prefix}/bin/rg.\n` +
+    'This is the Termux embedded in this Codex app; access to a separate com.termux app is unnecessary. ' +
+    'HOME, CODEX_HOME, and script files may be stored under files/debian; their location does not change the command runtime. ' +
+    'The env/tmp directory belongs to embedded Termux. Use the physical project directory as cwd.\n' +
+    'Before installing dependencies or choosing a build toolchain, check PREFIX, command -v, and tool versions. ' +
+    'Use Android/Termux-compatible native dependencies; a Linux ARM64 glibc binary is not automatically compatible with Android/Bionic. ' +
+    'Diagnose package or build failures in Termux before considering another environment.\n' +
+    'Debian/PRoot hosts the desktop interface. Do not enter it, install project dependencies there, or invoke a PRoot wrapper ' +
+    'unless the user explicitly requests Debian execution. Do not infer Debian execution merely from HOME or a storage path. ' +
+    'Include these runtime facts and rules in delegated tasks; child agents use the same embedded Termux runtime. ' +
+    'Device Root operations use the separately authorized Android bridge.\n' + TERMUX_INSTRUCTIONS_END;
+}
+
+function appendTermuxEnvironment(instructions, env) {
+  // Refresh our own section without accumulating stale prefixes on resume/fork.
+  // Everything outside this managed section remains the caller's instructions.
+  const section = /<codex_android_termux_environment>[\s\S]*?<\/codex_android_termux_environment>/g;
+  const current = termuxEnvironmentInstructions(env);
+  let refreshed = false;
+  const result = instructions.replace(section, () => {
+    if (refreshed) return '';
+    refreshed = true;
+    return current;
+  });
+  return refreshed ? result : (instructions ? instructions + '\n\n' : '') + current;
 }
 
 function termuxRuntimePaths(paths, env = process.env) {
@@ -182,6 +211,36 @@ function termuxProjectParams(method, params, hostConfig, env = process.env) {
         writable_roots: roots(config.sandbox_workspace_write.writable_roots) };
   }
   return result;
+}
+
+// Run after the desktop has finished preparing its real outgoing request.
+// Thread instructions persist in the native backend and are inherited by child
+// configs. Never add unsupported developerInstructions fields to turn requests.
+function termuxRequestParams(method, params, hostConfig, env = process.env) {
+  if (params?.deferredEnvironment === true || (Array.isArray(params?.environments) && params.environments.length)) return params;
+  const normalized = termuxProjectParams(method, params, hostConfig, env);
+  if (env.CODEX_TERMUX !== '1' || hostConfig?.kind !== 'local' || !params ||
+      !['thread/start', 'thread/resume', 'thread/fork', 'turn/start', 'turn/steer'].includes(method)) return normalized;
+  if (method === 'turn/start' || method === 'turn/steer') {
+    // Native resume can retain the developer message already saved in history.
+    // The desktop builds a complete application-context map (including client
+    // time) for ordinary turns, so merge our live runtime facts into that map.
+    // Omitted/null context means "keep the current set" in the upstream
+    // protocol: preserve that meaning rather than replacing it with just ours.
+    const context = params.additionalContext;
+    if (!context || typeof context !== 'object' || Array.isArray(context)) return normalized;
+    return { ...normalized, additionalContext: { ...context,
+      codex_android_termux_environment: { kind: 'application', value: termuxEnvironmentInstructions(env) } } };
+  }
+  if (typeof params.developerInstructions === 'string')
+    return { ...normalized, developerInstructions: appendTermuxEnvironment(params.developerInstructions, env) };
+  if (method === 'thread/start' && params.developerInstructions == null) {
+    const configured = params.config?.developer_instructions;
+    return { ...normalized, developerInstructions: appendTermuxEnvironment(typeof configured === 'string' ? configured : '', env) };
+  }
+  // Missing instructions on a background resume/fork mean "inherit". Replacing
+  // them with just our section would discard the existing desktop/user context.
+  return normalized;
 }
 
 function integrate(original) {
@@ -311,4 +370,6 @@ if (process.versions.electron && process.type === 'browser' && process.env.CODEX
   installPhoneFullscreen(require('electron'));
 }
 
-module.exports = { integrate, installPhoneFullscreen, phoneWindowMode, termuxRuntimePaths, termuxProjectParams, readConfig, manifest, copyArchive, validate, officialUrl };
+// Keep the existing ASAR adapter's entry point and reviewed bytes unchanged.
+// Older installed adaptations receive the same complete request preparation.
+module.exports = { integrate, installPhoneFullscreen, phoneWindowMode, termuxRuntimePaths, termuxProjectParams: termuxRequestParams, termuxRequestParams, termuxEnvironmentInstructions, readConfig, manifest, copyArchive, validate, officialUrl };

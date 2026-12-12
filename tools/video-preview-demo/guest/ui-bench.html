@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN" class="dark" data-codex-window-type="electron">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>独立 UI 结构化压力测试</title>
+<link rel="stylesheet" href="ui-base.css">
+<link rel="stylesheet" href="ui-composer.css">
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#181818;color:#e9e9ea;font:15px/1.6 system-ui,sans-serif}
+#ui-shell{--app-shell-animated-left-panel-width:0px;--app-shell-left-panel-width:var(--app-shell-animated-left-panel-width);position:fixed;inset:0;display:flex;overflow:hidden;zoom:2.1}
+@media(max-width:780px),(max-height:850px){#ui-shell{zoom:1.45}}
+#ui-surface-backing{position:absolute;inset:0 0 0 var(--app-shell-left-panel-width);background:#181818;pointer-events:none}
+#ui-sidebar{width:var(--app-shell-left-panel-width);flex:0 0 auto;overflow:hidden;background:#202021;z-index:5}
+#ui-sidebar section{width:240px;min-width:240px;height:100%;overflow:auto;contain:layout paint;isolation:isolate;padding:18px;opacity:0}#ui-sidebar h2{font-size:16px;margin:0 0 14px}
+#ui-sidebar p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:6px 0;padding:6px;border-radius:9px;font-size:13px}
+#ui-sidebar p:nth-of-type(3){background:#353536}
+.mode-overlay #ui-sidebar{position:absolute;inset:0 auto 0 0;width:240px;transform:translateX(-240px);will-change:transform}
+#ui-main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+#ui-header{flex:none;padding:9px 14px;border-bottom:1px solid #343434}#ui-header strong{font-size:14px}
+#ui-header p{margin:2px 0;color:#aaa;font-size:11px;line-height:1.45}
+#ui-log{flex:none;height:40px;padding:4px 14px;color:#a6d9fa;font-size:11px;line-height:1.5;overflow:hidden;overflow-wrap:anywhere}
+#ui-scroll{flex:1;min-height:0;overflow:auto;overflow-anchor:none;scroll-behavior:auto;padding:0 19px 175px;contain:layout paint}
+.message{max-width:760px;margin:24px auto 34px;overflow-wrap:anywhere}.message header{display:flex;gap:8px;color:#aaa;font-size:11px}
+.message h3{font-size:17px;line-height:1.5;margin:10px 0}.message p{margin:13px 0}
+.message.user{border-top:1px solid #343434;padding-top:16px}.message.user h3{background:#193f77;border-radius:15px;padding:9px 13px}
+.message strong{font-weight:650}.message em{color:#d6c29d}.message p code{font:12px/1.6 monospace;background:#2c2c2c;border-radius:4px;padding:1px 4px}
+table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px}caption{color:#aaa;font-size:11px;text-align:left;padding:5px 0}
+td,th{text-align:left;vertical-align:top;border-bottom:1px solid #414141;padding:7px 3px;overflow-wrap:anywhere}
+pre{background:#232323;border-radius:12px;font:12px/1.7 monospace;padding:12px;overflow:auto;color:#b7dda9;overflow-wrap:normal}
+pre code{font:inherit}.code-line{display:block;min-height:1.7em}.tok-0,.tok-4{color:#c7a0df}.tok-2{color:#a6d9fa}.tok-6{color:#888}
+#ui-composer{position:absolute;bottom:12px;left:12px;right:12px;color:#aaa;z-index:6}
+#ui-composer .ComposerLayoutRoot-XCKS7O{--composer-layout-surface-background:#303030;--composer-border-radius:24px;--composer-layout-surface-shadow:0 2px 14px #0003}
+#ui-composer-surface{background:var(--composer-layout-surface-fill,#303030f2);backdrop-filter:var(--composer-layout-surface-backdrop-filter,blur(12px));border-radius:24px;padding:11px 13px}
+.mode-opaque #ui-composer .ComposerLayoutRoot-XCKS7O{--composer-layout-surface-fill:#303030;--composer-layout-surface-backdrop-filter:none}
+#ui-composer p{margin:0;font-size:12px}#ui-controls{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+button{color:#ddd;font:11px/1.5 system-ui,sans-serif;background:#414141;border:0;border-radius:8px;padding:4px 7px;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+#ui-summary{font-size:10px;line-height:1.45;height:62px;max-height:62px;overflow:auto;margin:7px 0 0;white-space:pre-wrap;color:#b6c8d4}
+</style>
+</head>
+<body>
+<div id="ui-shell">
+ <div id="ui-surface-backing" aria-hidden="true"></div>
+ <aside id="ui-sidebar"><section><h2>本地示例会话</h2></section></aside>
+ <main id="ui-main">
+  <header id="ui-header"><strong>独立 UI 结构化压力测试</strong><p>96 对确定性示例消息 · 80 条侧栏会话 · 无网络、账号或真实用户数据。此结构化压力测试不能等同完整 React 前端。</p></header>
+  <div id="ui-log" role="status">准备自动测试；完成后调用 benchDone() 开启手动比较。</div>
+  <div id="ui-scroll" class="vertical-scroll-fade-mask" aria-label="模拟长会话"></div>
+  <footer id="ui-composer" data-thread-composer-backdrop><div class="ComposerLayoutRoot-XCKS7O BackdropEligible-rsXF_0"><div id="ui-composer-surface" class="ComposerSurface-kBJVbE"><p>本地模拟输入框 · 12px 背景模糊 · 每组默认 12 秒</p><nav id="ui-controls" aria-label="测试模式"></nav><pre id="ui-summary">rAF 回调/秒是页面调度指标，不是屏幕 FPS。准备阶段不计入结果。</pre></div></div></footer>
+ </main>
+</div>
+<script>
+'use strict';
+(() => {
+ const root = document.getElementById('ui-shell');
+ const sidebar = document.getElementById('ui-sidebar');
+ const sidebarContent = sidebar.querySelector('section');
+ const backing = document.getElementById('ui-surface-backing');
+ const main = document.getElementById('ui-main');
+ const scroll = document.getElementById('ui-scroll');
+ const log = document.getElementById('ui-log');
+ const controls = document.getElementById('ui-controls');
+ const summary = document.getElementById('ui-summary');
+ const modes = { scroll: '滚动＋模糊', 'scroll-opaque': '滚动＋纯色', 'side-width': '根变量侧栏', 'side-local': '局部宽度侧栏', 'side-overlay': '侧栏浮层' };
+ const topics = ['检查界面换行', '整理本地文档', '复核表格布局', '记录滚动观察', '比较侧栏行为', '阅读代码示例', '确认输入框层级', '归档排查结论'];
+ const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+ const codeLines = [
+  ['const', ' ', 'checkpoint', ' ', '=', ' ', '{'],
+  ['  ', 'name', ':', ' ', "'layout-check'", ',', ' // local example'],
+  ['  ', 'phase', ':', ' ', "'prepare'", ',', ' // no network'],
+  ['  ', 'expectedWidth', ':', ' ', '448', ',', ' // CSS pixels'],
+  ['  ', 'keepHistory', ':', ' ', 'true', ',', ' // retain every message'],
+  ['  ', 'sampleCount', ':', ' ', '96', ' ', '// deterministic pairs'],
+  ['}', ';', ' ', 'await', ' ', 'inspect(checkpoint)', ';'],
+  ['report', '(', "'Ready for review'", ',', ' ', 'checkpoint', ');']
+ ];
+ const codeHtml = codeLines.map(tokens => '<span class="code-line">' + tokens.map((token, n) => '<span class="tok-' + n + '">' + escapeHtml(token) + '</span>').join('') + '</span>').join('');
+ function message(pair, user) {
+  const topic = topics[(pair - 1) % topics.length];
+  const title = user ? '请帮我' + topic + '，并解释这一轮应该如何核对。' : '第 ' + pair + ' 轮：' + topic + '的观察记录';
+  const intro = user ? '我正在阅读一段包含中文与 English 的长会话，希望切换侧栏后仍能完整理解上下文。' : '先保持同一份示例数据，再检查段落、表格与代码在不同可用宽度下的布局。';
+  return '<article class="message ' + (user ? 'user' : 'assistant') + '" data-pair="' + pair + '"><header><span>' + (user ? '用户示例' : '助手示例') + '</span><span>本地记录 ' + String(pair).padStart(3, '0') + '</span></header>' +
+   '<h3>' + escapeHtml(title) + '</h3><p>' + intro + '<strong>保留所有消息</strong>，让 <code>layout / paint</code> 的工作量可以重复比较。</p>' +
+   '<p><span>观察建议：</span>先阅读表格中的检查项，再核对代码里固定的参数。<em>换行应随正文宽度自然变化</em>，这一段也会覆盖混合语言和标点的排版。</p>' +
+   '<table><caption>第 ' + pair + ' 轮的示例检查表</caption><thead><tr><th>检查项</th><th>预期行为</th><th>记录方式</th></tr></thead><tbody>' +
+   '<tr><td>段落阅读</td><td>中文与 English 连续换行</td><td>保持上下文</td></tr>' +
+   '<tr><td>侧栏导航</td><td>80 条固定示例会话</td><td>观察宽度变化</td></tr>' +
+   '<tr><td>代码区块</td><td>保留缩进与 token 样式</td><td>允许横向滚动</td></tr>' +
+   '<tr><td>输入区域</td><td>同一层级覆盖正文</td><td>比较背景模糊</td></tr></tbody></table>' +
+   '<p>下面是供阅读的 JavaScript 示例；页面只展示这些文本，不会执行示例命令。</p><pre><code>' + codeHtml + '</code></pre>' +
+   '<p><span>本轮结论：</span>只有一次受控变量发生变化，其他内容保持一致。<span>继续向下阅读可以看到下一轮的完整记录。</span></p></article>';
+ }
+ const sidebarHtml = Array.from({ length: 80 }, (_, n) => '<p>▱　示例 ' + String(n + 1).padStart(2, '0') + ' · ' + topics[n % topics.length] + '</p>').join('');
+ sidebar.querySelector('section').insertAdjacentHTML('beforeend', sidebarHtml);
+ scroll.innerHTML = Array.from({ length: 96 }, (_, n) => message(n + 1, true) + message(n + 1, false)).join('');
+ const messages = Array.from(scroll.querySelectorAll('.message'));
+ const results = new Map();
+ let busy = false;
+ let manualEnabled = false;
+ function syncButtons() { controls.querySelectorAll('button').forEach(button => { button.disabled = busy || !manualEnabled; }); }
+ function renderSummary() {
+  summary.textContent = results.size ? 'rAF 回调/秒（非屏幕 FPS）\n' + Array.from(results, ([mode, result]) => modes[mode] + ': ' + result.fps + '；P95 ' + result.p95 + 'ms；最大间隔 ' + result.maxGap + 'ms；长任务 ' + (result.longTasks === null ? '不支持' : result.longTasks)).join('\n') : '尚无有效结果。rAF 回调/秒不是屏幕 FPS。';
+ }
+ for (const [mode, label] of Object.entries(modes)) {
+  const button = document.createElement('button');
+  button.textContent = label; button.disabled = true;
+  button.onclick = () => { window.runUiBench(mode, 12000).catch(error => { log.textContent = error.message; }); };
+  controls.append(button);
+ }
+ const summaryButton = document.createElement('button'); summaryButton.textContent = '汇总'; summaryButton.disabled = true; summaryButton.onclick = renderSummary; controls.append(summaryButton);
+ const countNodes = node => { const walker = document.createTreeWalker(node, NodeFilter.SHOW_ALL); let count = 1; while (walker.nextNode()) count++; return count; };
+ const workload = Object.freeze({ conversationPairs: 96, messageCount: messages.length, sidebarItemCount: 80, domNodeCount: countNodes(document.documentElement), domElementCount: document.querySelectorAll('*').length, workloadNodeCount: countNodes(scroll), workloadElementCount: scroll.querySelectorAll('*').length });
+ window.uiBenchWorkload = workload;
+ function visibleMessageCount() {
+  const viewport = scroll.getBoundingClientRect();
+  return messages.reduce((count, node) => { const rect = node.getBoundingClientRect(); return count + Number(rect.bottom > viewport.top && rect.top < viewport.bottom); }, 0);
+ }
+ const round = value => Math.round(value * 100) / 100;
+ const hiddenError = () => new Error('页面进入后台，本次测试无有效结果，请保持页面可见后重试。');
+ window.runUiBench = async (mode, ms = 12000) => {
+  if (!Object.prototype.hasOwnProperty.call(modes, mode)) throw new Error('不支持的 UI 测试模式：' + mode);
+  if (busy) throw new Error('UI 测试正在进行，请等待当前测试结束。');
+  if (!Number.isFinite(ms) || ms < 1000 || ms > 120000) throw new Error('测试时长需为 1000 至 120000 毫秒。');
+  if (document.hidden) throw hiddenError();
+  busy = true; syncButtons();
+  const originalClass = root.className, originalScrollTop = scroll.scrollTop;
+  const styledNodes = [root, sidebar, sidebarContent, backing];
+  const originalStyles = styledNodes.map(node => node.getAttribute('style'));
+  const gaps = [], longTaskEntries = [];
+  let observer = null, resizeObserver = null, rafId = null, preparationTimer = null, rejectPending = null, hiddenDuringRun = false;
+  let activeStart = null, last = null, resolveActive = null, mainWidthMin = Infinity, mainWidthMax = -Infinity;
+  let animationWidthMin = Infinity, animationWidthMax = -Infinity, rootVariableWrites = 0, localWidthWrites = 0;
+  const visibilityChanged = () => { if (document.hidden) { hiddenDuringRun = true; if (rejectPending) rejectPending(hiddenError()); } };
+  document.addEventListener('visibilitychange', visibilityChanged);
+  try {
+   log.textContent = modes[mode] + ' · 准备 350ms，准备阶段不计时';
+   root.className = mode === 'side-overlay' ? 'mode-overlay' : mode === 'side-width' ? 'mode-width' : mode === 'side-local' ? 'mode-local' : mode === 'scroll-opaque' ? 'mode-opaque' : '';
+   const scrolling = mode === 'scroll' || mode === 'scroll-opaque';
+   const animated = mode === 'side-width' || mode === 'side-local' || mode === 'side-overlay';
+   const longTasksSupported = typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes && PerformanceObserver.supportedEntryTypes.includes('longtask');
+   if (longTasksSupported) { observer = new PerformanceObserver(list => longTaskEntries.push(...list.getEntries())); observer.observe({ type: 'longtask' }); }
+   scroll.scrollTop = 4200;
+   const fixedScrollTop = scroll.scrollTop;
+   let driverStartedAt = performance.now();
+   const updateSidebar = now => {
+    const leg = (now - driverStartedAt) / 360;
+    const fraction = leg - Math.floor(leg);
+    const eased = .5 - .5 * Math.cos(Math.PI * fraction);
+    const progress = Math.floor(leg) % 2 === 0 ? eased : 1 - eased;
+    const width = 240 * progress;
+    sidebarContent.style.opacity = String(progress);
+    if (mode === 'side-width') {
+     root.style.setProperty('--app-shell-animated-left-panel-width', width + 'px');
+     if (activeStart !== null) rootVariableWrites++;
+    } else if (mode === 'side-local') {
+     sidebar.style.width = width + 'px'; backing.style.insetInlineStart = width + 'px';
+     if (activeStart !== null) localWidthWrites++;
+    } else { sidebar.style.transform = 'translateX(' + (width - 240) + 'px)'; }
+    if (activeStart !== null) { animationWidthMin = Math.min(animationWidthMin, width); animationWidthMax = Math.max(animationWidthMax, width); }
+   };
+   const frame = now => {
+    rafId = null;
+    if (document.hidden || hiddenDuringRun) { if (rejectPending) rejectPending(hiddenError()); return; }
+    if (activeStart !== null) {
+     gaps.push(now - last); last = now;
+     const elapsed = now - activeStart;
+     if (elapsed >= ms) { rejectPending = null; resolveActive(); return; }
+     if (scrolling) scroll.scrollTop = fixedScrollTop + 700 * (1 - Math.cos(Math.PI * elapsed / 1100));
+    }
+    if (animated) updateSidebar(now);
+    rafId = requestAnimationFrame(frame);
+   };
+   if (animated) updateSidebar(driverStartedAt);
+   rafId = requestAnimationFrame(frame);
+   if (document.hidden || hiddenDuringRun) throw hiddenError();
+   await new Promise((resolve, reject) => { rejectPending = reject; preparationTimer = setTimeout(() => { preparationTimer = null; rejectPending = null; resolve(); }, 350); });
+   if (document.hidden || hiddenDuringRun) throw hiddenError();
+   // Begin every active window at the same fully closed phase after diagnostics.
+   if(animated)updateSidebar(driverStartedAt);
+   const mainWidthStart = main.clientWidth, visibleMessagesStart = visibleMessageCount();
+   const surfaceStyle = getComputedStyle(document.getElementById('ui-composer-surface'));
+   const visualEffects = {composerBackdropFilter:surfaceStyle.backdropFilter,composerBackground:surfaceStyle.backgroundColor,scrollMask:getComputedStyle(scroll).maskImage};
+   const domNodeCount = countNodes(document.documentElement), domElementCount = document.querySelectorAll('*').length;
+   mainWidthMin = mainWidthStart; mainWidthMax = mainWidthStart;
+   if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(entries => {
+     if (activeStart !== null) for (const entry of entries) { const width = Math.round(entry.contentRect.width); mainWidthMin = Math.min(mainWidthMin, width); mainWidthMax = Math.max(mainWidthMax, width); }
+    });
+    resizeObserver.observe(main);
+   }
+   log.textContent = '正在测量页面 rAF 回调（非屏幕 FPS）';
+   const start = performance.now();
+   if(animated)driverStartedAt=start;
+   const animationTimeStart = animated ? start - driverStartedAt : 0;
+   activeStart = start; last = start;
+   await new Promise((resolve, reject) => {
+    rejectPending = reject; resolveActive = resolve;
+   });
+   if (document.hidden || hiddenDuringRun) throw hiddenError();
+   const end = last, elapsed = end - start;
+   const mainWidthEnd = main.clientWidth, visibleMessagesEnd = visibleMessageCount();
+   mainWidthMin = Math.min(mainWidthMin, mainWidthEnd); mainWidthMax = Math.max(mainWidthMax, mainWidthEnd);
+   const animationTimeEnd = animated ? end - driverStartedAt : 0;
+   if (observer) longTaskEntries.push(...observer.takeRecords());
+   const activeLongTasks = longTaskEntries.filter(entry => entry.startTime >= start && entry.startTime < end);
+   gaps.sort((a, b) => a - b);
+   const percentile = p => round(gaps[Math.max(0, Math.ceil(gaps.length * p) - 1)]);
+   const result = {
+    mode, startedAtUnixMs: Math.round(performance.timeOrigin + start), endedAtUnixMs: Math.round(performance.timeOrigin + end), requestedDurationMs: ms, preparationMs: 350,
+    elapsed: round(elapsed), frames: gaps.length, fps: round(gaps.length * 1000 / elapsed), metric: 'requestAnimationFrame callbacks per second; not screen FPS', p50: percentile(.5), p95: percentile(.95), maxGap: round(gaps[gaps.length - 1]),
+    longTasks: longTasksSupported ? activeLongTasks.length : null, longTasksSupported: Boolean(longTasksSupported), longTaskTotalMs: longTasksSupported ? round(activeLongTasks.reduce((total, entry) => total + entry.duration, 0)) : null,
+    ...workload, domNodeCount, domElementCount, visualEffects, visibleMessageCount: visibleMessagesStart, visibleMessageCountEnd: visibleMessagesEnd, mainWidthStart, mainWidthEnd, mainWidthMin: round(mainWidthMin), mainWidthMax: round(mainWidthMax), mainWidthRange: round(mainWidthMax - mainWidthMin), mainWidthUnit: 'CSS px before shell zoom', scrollTopStart: fixedScrollTop, scrollTopEnd: round(scroll.scrollTop),
+    animationProperty: animated ? (mode === 'side-overlay' ? 'transform' : 'width') : null, animationDriver: 'single requestAnimationFrame timeline', animationEasing: 'cosine ease-in-out', animationAmplitudeCssPx: animated ? 240 : 0, animationObservedMinCssPx: animated ? round(animationWidthMin) : 0, animationObservedMaxCssPx: animated ? round(animationWidthMax) : 0, animationDirectionDurationMs: animated ? 360 : 0,
+    widthUpdateScope: mode === 'side-width' ? 'inherited root CSS variable' : mode === 'side-local' ? 'direct sidebar width and backing inset' : mode === 'side-overlay' ? 'direct sidebar transform' : 'none', rootVariableWrites, localWidthWrites,
+    animationIterations: animated ? round((animationTimeEnd - animationTimeStart) / 360) : 0, animationCycles: animated ? round((animationTimeEnd - animationTimeStart) / 720) : 0, animationIterationUnit: 'one 360ms direction; two iterations form one open-close cycle',
+    animationTimeStartMs: round(animationTimeStart), animationTimeEndMs: round(animationTimeEnd), composerBlurPx: mode === 'scroll-opaque' ? 0 : 12
+   };
+   results.set(mode, result);
+   log.textContent = modes[mode] + ' · ' + result.fps + ' rAF 回调/秒 · P95 ' + result.p95 + 'ms · 最大间隔 ' + result.maxGap + 'ms';
+   renderSummary();
+   return result;
+  } catch (error) {
+   log.textContent = error.message;
+   throw error;
+  } finally {
+   rejectPending = null;
+   if (preparationTimer !== null) clearTimeout(preparationTimer);
+   if (rafId !== null) cancelAnimationFrame(rafId);
+   if (observer) observer.disconnect();
+   if (resizeObserver) resizeObserver.disconnect();
+   document.removeEventListener('visibilitychange', visibilityChanged);
+   root.className = originalClass;
+   styledNodes.forEach((node, index) => { if (originalStyles[index] === null) node.removeAttribute('style'); else node.setAttribute('style', originalStyles[index]); });
+   scroll.scrollTop = originalScrollTop;
+   busy = false; syncButtons();
+  }
+ };
+ window.benchDone = () => { manualEnabled = true; syncButtons(); renderSummary(); };
+})();
+</script>
+</body>
+</html>

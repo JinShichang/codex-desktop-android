@@ -1,0 +1,19 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:9.3.1' }
+}
+allprojects {
+    repositories { google(); mavenCentral() }
+    def output = rootProject.hasProperty('pickerUiTests') ? 'gradle-picker-ui' : 'gradle'
+    layout.buildDirectory.set(new File(rootProject.property('demoWork'), output + '/' + project.path.replace(':', '/').replaceFirst('^/', '')))
+}
+subprojects { p ->
+    afterEvaluate {
+        if (p.name == 'stub') p.android.compileSdk = 37
+        if (p.name == 'lorie') {
+            p.android.compileSdk = 37
+            p.android.externalNativeBuild.cmake.path = null
+            p.android.sourceSets.main.jniLibs.srcDirs = [rootProject.property('codexX11Jni')]
+        }
+    }
+}

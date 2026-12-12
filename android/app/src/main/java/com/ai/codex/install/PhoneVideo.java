@@ -15,6 +15,7 @@ import org.json.JSONObject;
 public final class PhoneVideo implements AutoCloseable {
     private Process daemon;
     private File driver, socket;
+    private boolean zinkEglKgsl;
     private final Context context;
     public PhoneVideo(Context context){this.context=context;}
     private File nativeFile(String n){return new File(context.getApplicationInfo().nativeLibraryDir,n);}
@@ -23,6 +24,9 @@ public final class PhoneVideo implements AutoCloseable {
         try(var in=context.getAssets().open("termux-va/driver.json")){
             j=new JSONObject(new String(com.ai.codex.InputStreams.readNBytes(in,2048),java.nio.charset.StandardCharsets.UTF_8));
         }
+        // An older, unpatched driver remains usable through the original VA
+        // profile. Only the explicitly rebuilt KGSL bundle admits Zink + VA EGL.
+        zinkEglKgsl=j.optBoolean("zinkEglKgsl",false);
         var spec=new RootfsExtractor.Spec(j.getString("sha256"),j.getLong("compressedBytes"),j.getLong("payloadBytes"),j.getLong("maxTarBytes"),j.getInt("members"));
         Path base=context.getFilesDir().getCanonicalFile().toPath(), dest=base.resolve("video-"+spec.sha256.substring(0,16));
         if(!Files.isDirectory(dest,LinkOption.NOFOLLOW_LINKS)){
@@ -64,7 +68,9 @@ public final class PhoneVideo implements AutoCloseable {
     public void environment(List<String> args){
         if(daemon==null)return;
         args.add("CODEX_VIDEO_SOCKET=/tmp/"+socket.getParentFile().getName()+"/"+socket.getName());
-        args.add("CODEX_VIDEO_DIRECT="+(Build.VERSION.SDK_INT>=31&&"SM8750".equalsIgnoreCase(Build.SOC_MODEL)?"1":"0"));
+        boolean tested=Build.VERSION.SDK_INT>=31&&"SM8750".equalsIgnoreCase(Build.SOC_MODEL);
+        args.add("CODEX_VIDEO_DIRECT="+(tested?"1":"0"));
+        args.add("CODEX_VIDEO_PROFILE="+(tested&&zinkEglKgsl?"egl":"va"));
     }
     public void close(){
         if(daemon!=null){daemon.destroy();try{if(!daemon.waitFor(900,TimeUnit.MILLISECONDS))daemon.destroyForcibly();}

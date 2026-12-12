@@ -1,0 +1,125 @@
+// Reads the fingerprint-verified patched module from stdin. The Python adapter
+// test supplies it; no app, browser profile, network, or user input is touched.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(0, 'utf8');
+const panel = source.slice(source.indexOf('function tq(e)'), source.indexOf('function tG(e)'));
+assert(panel.startsWith('function tq(e)'));
+
+class Motion {
+  constructor(value) { this.value = value; }
+  get() { return typeof this.value === 'function' ? this.value() : this.value; }
+  isAnimating() { return false; }
+}
+const read = value => value instanceof Motion ? value.get() : value;
+let open = true;
+let direction = 'ltr';
+const progress = new Motion(1);
+const tR = { s1: 'open', sJ: 'progress' };
+const jsx = (type, props) => ({ type, props });
+const context = vm.createContext({
+  i: { c: size => Array(size).fill(Symbol.for('react.memo_cache_sentinel')) },
+  c: { gh: () => ({ get() {}, set() {} }), Ul: key => key === tR.s1 ? open : key === tR.sJ ? progress : false },
+  p: { u: null }, tR, tr: { A: () => ({ locale: direction }) },
+  tB: { b: locale => locale }, tD: { El: 'peek' },
+  d: { useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useRef: value => ({ current: value }), cloneElement: (element, props) => ({ ...element, props: { ...element.props, ...props } }) },
+  F: { L() {} },
+  D: { G: (input, map) => new Motion(() => map ? map(Array.isArray(input) ? input.map(read) : read(input)) : input()) },
+  r: { jsx, jsxs: jsx }, o: { P: { div: 'motion.div', aside: 'motion.aside' } },
+  s: { $: (...classes) => classes.filter(Boolean).join(' ') },
+  tN: { hh: 260, I$: (width, shell) => Math.min(width, shell) },
+  M: {}, tT: { $: 'resizer' }, tG: value => `${value}px`,
+});
+vm.runInContext(panel, context);
+const viewport = new Motion(320);
+const width = new Motion(320);
+const navigation = { type: 'real-navigation', props: { onClick: 'original', onContextMenu: 'original' } };
+const props = { androidOverlay: true, androidParked: false, appearance: 'default', framed: true,
+  hasPageSurface: true, leftPanelWidth: width, shellWidth: new Motion(900), children: navigation,
+  collapsible: true, keepVisibleWhenCollapsed: false, isResizing: false, minimumWidth: 260,
+  onResizingChange() {}, reserveTitlebar: true, resizable: true, viewportWidth: viewport, visibleWidth: width };
+const render = changes => context.tq({ ...props, ...changes });
+
+for (const rtl of [false, true]) {
+  direction = rtl ? 'rtl' : 'ltr';
+  for (let cycle = 0; cycle < 8; cycle++) {
+    for (const fraction of [0, 0.1, 0.25, 0.5, 0.75, 1, 0.75, 0.5, 0.1, 0]) {
+      progress.value = fraction;
+      viewport.value = fraction * width.get();
+      const aside = render();
+      const style = aside.props.style;
+      assert.equal(style.position, 'absolute');
+      assert.equal(style.insetInlineStart, 0);
+      assert.equal(style.zIndex, 41);
+      assert.equal(style.backgroundColor, 'var(--color-surface)');
+      assert.equal(read(style.width), '320px', 'aside width remains fixed during motion');
+      assert.equal(read(style.x), (viewport.get() - width.get()) * (rtl ? -1 : 1));
+      assert.equal(aside.props.children[0].props.children.props.children, navigation, 'real navigation is retained');
+      assert.equal(read(aside.props.children[0].props.children.props.style.opacity), fraction);
+      assert(aside.props.children[1], 'original resize handle retained');
+    }
+  }
+}
+open = false;
+const parked = render({ androidParked: true });
+assert.equal(parked.props.inert, true);
+assert.equal(parked.props['aria-hidden'], true);
+assert.equal(parked.props.style.visibility, 'hidden');
+assert.equal(parked.props.style.pointerEvents, 'none');
+open = true;
+assert.equal(render().props.inert, undefined, 'reopen restores interactions');
+assert.equal(render().props['aria-hidden'], undefined);
+// Rotation/window resizing recalculates static panel geometry, keeping slide
+// endpoints local. The upstream sizing function remains in charge.
+width.value = 290;
+viewport.value = 145;
+assert.equal(read(render().props.style.width), '290px');
+assert.equal(read(render().props.style.x), 145);
+const plain = render({ androidOverlay: false });
+assert.equal(plain.props.style.width, viewport, 'non-navigation panel keeps upstream width motion');
+assert.equal(plain.props.style.position, undefined);
+assert.equal(plain.props.style.x, undefined);
+
+const decision = source.match(/ey=(e7&&[^;]+?)&&\(0,r.jsx\)\(tq,\{androidOverlay:([^,]+),androidParked:([^,]+),framed:tr/);
+assert(decision);
+const responsive = source.match(/tX=([^,]+),tY=([^;]+);eO\[31\]/);
+assert(responsive);
+for (const eB of [false, true]) {
+  assert.equal(Function('eM', 'eB', 'tX', 'return ' + responsive[2])({ androidNavigation: true }, eB, true), false,
+    'real navigation Activity stays visible on the hydrated client');
+}
+const compute = Function('e7','tY','tn','t_','t$','e$','eM','eO','tq','eJ',
+  'return (' + decision[1] + ') ? (' + decision[3] + ')?"inert":"active":"absent"');
+const cache = [], type = {}, children = {}, slot = { androidNavigation: true };
+const state = (visible, animating, dragging, child = children, nav = slot) =>
+  compute(!!child, false, false, visible, animating, dragging, nav, cache, type, child);
+assert.equal(state(false, false, false), 'absent', 'never pre-mount');
+assert.equal(state(true, false, false), 'active');
+cache[187] = { type }; cache[179] = children;
+assert.equal(state(false, true, false), 'active');
+assert.equal(state(false, false, true), 'active');
+assert.equal(state(false, false, false), 'inert');
+assert.equal(state(true, false, false), 'active');
+assert.equal(state(false, false, false, null), 'absent');
+assert.equal(state(false, false, false, {}), 'absent', 'route replacement unmounts old tree');
+assert.equal(state(false, false, false, children, {}), 'absent', 'other left panels are not cached');
+
+const rootWidth = source.match(/nx=([^;]+);eO\[115\]/)[1];
+const getRootWidth = Function('eM','eB','t3', 'return ' + rootWidth);
+const backing = source.match(/n_=(.+?);eO\[123\]/)[1];
+const getBacking = Function('eM','e1','tI','return ' + backing);
+const content = source.match(/P=function\(e\)\{(.+?)\},eO\[61\]/)[1];
+const contentWidth = Function('e','tX','M','tj','tO','a','to',content);
+const math = { Y: (size, fraction, closed) => closed + (size - closed) * fraction };
+for (const frame of [0, 0.1, 0.5, 0.9, 1]) {
+  assert.equal(getRootWidth(slot, false, new Motion(frame * 320)), '0px');
+  assert.equal(contentWidth([900,320,frame,0,0], true, math, value => value, value => value, 0, 1), 900);
+  assert.equal(getBacking(slot, null, true), false);
+}
+const oldMotion = new Motion(160);
+assert.equal(getRootWidth({}, false, oldMotion), oldMotion);
+assert.equal(getBacking({}, null, true), true);
+assert.equal(contentWidth([900,320,0.5,0,0], false, math, value => value, value => value, 0, 1), 740);
+console.log('PASS: reviewed sidebar real component, LTR/RTL motion, parked/reopen/routes, rotation, fixed root/content and non-navigation panels');

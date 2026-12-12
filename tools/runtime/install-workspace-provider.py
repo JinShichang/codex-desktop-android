@@ -307,6 +307,134 @@ KNOWN['741266fc269f9cf16c2f0857b4febea016a69c3d88da740292fc449b527daaad'] = {'mo
                                        'after': 'u.U.safeParse(tU.arguments).success||y.T2.safeParse(tU.arguments).success'}]}]}
 
 
+# Official signed Linux ARM64 client 26.1209.22210. Local mobile UI and terminal call sites.
+KNOWN['6f78cda914ecf7095587e3be1abc478b21252f578d4e78425673ed2bfda86a67'] = {'module': '.vite/build/early-bootstrap-687-1d5870d85be30950.js',
+ 'sha256': '5c29f6a9e85528fb15827679a801b56a22a708d65f11fb83c33a8ff901e0603a',
+ 'bootstrap': {'module': '.vite/build/early-bootstrap.js',
+               'sha256': 'a5c073c318b1ea54889e779e4da28ae0a13f63860e928474a6afe4b8445ce70c'},
+ 'windowMode': {'module': '.vite/build/early-bootstrap-916-acea3364d7c16253.js',
+                'sha256': 'ee1d6665409d6b1e7610be049202b9fd22ae5dad17b806b877c307fa71035c0e',
+                'at': 2675031,
+                'before': 'let n="onboarding"!==t.mode?null:'},
+ 'webview': {'sha256': '1ef627ecd7080bb367bc83edd5d874430c508c4d20b1983a599d4dff6b7e3723'},
+ 'insertions': [{'at': 250249,
+                 'code': ";({resolveManifest:ec,validatePaths:eR,diagnose:es}=require('/usr/local/lib/codex/codex-workspace-provider.cjs').integrate({resolveManifest:ec,validatePaths:eR,diagnose:es}));",
+                 'role': 'workspaceProvider'},
+                {'at': 230925,
+                 'code': "require('/usr/local/lib/codex/codex-workspace-provider.cjs').integrate({instructions:",
+                 'role': 'wrap-instructions-start'},
+                {'at': 231527, 'code': '}).instructions', 'role': 'wrap-instructions-end'},
+                {'at': 236880,
+                 'code': "require('/usr/local/lib/codex/codex-workspace-provider.cjs').integrate({downloadFile:",
+                 'role': 'wrap-downloadFile-start'},
+                {'at': 236915, 'code': '}).downloadFile', 'role': 'wrap-downloadFile-end'}],
+ 'termuxRuntime': [{'module': '.vite/build/early-bootstrap-916-acea3364d7c16253.js',
+                    'sha256': 'ee1d6665409d6b1e7610be049202b9fd22ae5dad17b806b877c307fa71035c0e',
+                    'before': 'return{codexCliPath:s.path,codexCliPathSource:s.source,nodeModuleDirs:(0,tv.aGC)(r),nodePath:a.path,nodePathSource:a.source,nodeReplPath:o.path,nodeReplPathSource:o.source,platform:t}',
+                    'after': 'return '
+                             "require('/usr/local/lib/codex/codex-workspace-provider.cjs').termuxRuntimePaths({codexCliPath:s.path,codexCliPathSource:s.source,nodeModuleDirs:(0,tv.aGC)(r),nodePath:a.path,nodePathSource:a.source,nodeReplPath:o.path,nodeReplPathSource:o.source,platform:t},e)"},
+                   {'module': '.vite/build/app-server-host.js',
+                    'sha256': 'd1114bb5a89ba9057495d3f1716bb000411356896605817639fcb8f2f72296a1',
+                    'before': 'return{codexCliPath:s.path,codexCliPathSource:s.source,nodeModuleDirs:(0,V.aG)(r),nodePath:o.path,nodePathSource:o.source,nodeReplPath:a.path,nodeReplPathSource:a.source,platform:t}',
+                    'after': 'return '
+                             "require('/usr/local/lib/codex/codex-workspace-provider.cjs').termuxRuntimePaths({codexCliPath:s.path,codexCliPathSource:s.source,nodeModuleDirs:(0,V.aG)(r),nodePath:o.path,nodePathSource:o.source,nodeReplPath:a.path,nodeReplPathSource:a.source,platform:t},e)"}],
+ 'termuxProjectPaths': [{'module': '.vite/build/app-server-host.js',
+                         'sha256': 'd1114bb5a89ba9057495d3f1716bb000411356896605817639fcb8f2f72296a1',
+                         'before': 'Promise.resolve(i.prepareRequest(e,t)).then(t=>({...e,params:t}))',
+                         'after': "Promise.resolve(i.prepareRequest(e,t)).then(t=>({...e,params:require('/usr/local/lib/codex/codex-workspace-provider.cjs').termuxProjectParams(e.method,t,n.hostConfig)}))"}],
+ 'androidDesktop': [{'module': '.vite/build/early-bootstrap-916-acea3364d7c16253.js',
+                     'sha256': 'ee1d6665409d6b1e7610be049202b9fd22ae5dad17b806b877c307fa71035c0e',
+                     'replacements': [{'role': 'project-directory',
+                                       'before': 'null==n?await th.dialog.showOpenDialog(i):await '
+                                                 'th.dialog.showOpenDialog(n,i)',
+                                       'after': 'process.env.CODEX_PICKER_DIR?await '
+                                                "require('/usr/local/lib/codex/codex-file-picker.cjs').pick('project',n,i.defaultPath):null==n?await "
+                                                'th.dialog.showOpenDialog(i):await th.dialog.showOpenDialog(n,i)'},
+                                      {'role': 'mixed-folder-markers',
+                                       'before': 'null==i&&t&&!r&&null==e&&"darwin"===process.platform',
+                                       'after': 'null==i&&t&&!r&&null==e&&("darwin"===process.platform||!!process.env.CODEX_PICKER_DIR)'},
+                                      {'role': 'chat-references',
+                                       'before': 'null==d?await th.dialog.showOpenDialog(c):await '
+                                                 'th.dialog.showOpenDialog(d,c)',
+                                       'after': 'null==i&&t&&!r&&null==e&&process.env.CODEX_PICKER_DIR?await '
+                                                "require('/usr/local/lib/codex/codex-file-picker.cjs').pick('refs',d,c.defaultPath):null==d?await "
+                                                'th.dialog.showOpenDialog(c):await th.dialog.showOpenDialog(d,c)'},
+                                      {'role': 'local-integrated-terminal',
+                                       'before': 'backend:ZB.create({command:null==i?r:',
+                                       'after': 'backend:ZB.create({command:"1"===process.env.CODEX_TERMUX?["/usr/local/bin/codex-terminal"]:null==i?r:'}]}]}
+# This client unmounts the navigation tree after each close. Keep the existing
+# panel (memo slot 187) only while the navigation children (179) are identical.
+# The upstream width/animation still runs. Once closed, the retained aside is
+# inert and invisible. Never pre-mount a panel or retain a different page's slot.
+KNOWN['1ef627ecd7080bb367bc83edd5d874430c508c4d20b1983a599d4dff6b7e3723'] = {'module': 'webview/assets/async/925098.c1572e76a5.js',
+ 'sha256': '3924a452df3a909b02111db51ae5d29c59ee1ba8850fc83481d929a5253123f2',
+ 'catalogOnly': True,
+ 'catalogSync': {'module': 'webview/assets/async/925098.c1572e76a5.js',
+                 'sha256': '3924a452df3a909b02111db51ae5d29c59ee1ba8850fc83481d929a5253123f2',
+                 'at': 226033,
+                 'before': ',(0,h.useEffect)(()=>{i?.then(()=>y.reconcileHosts()).catch(()=>{})},[i,y])',
+                 'code': ',(0,h.useEffect)(()=>{y.updateStatus(n)},[y,n])'},
+ 'runningSummary': [{'module': 'webview/assets/async/448563.5012a60e1f.js',
+                     'sha256': '354c648c9aa1ba58d9c3d680be7b182c5e30207cfbccb9317d815647dc596ec6',
+                     'replacements': [{'before': 'past:null==n?t:`${t} ${n}`})).pipe(s),l=r.KCZ([o,s])',
+                                       'after': 'past:null==n?t:`${t} '
+                                                '${n}`})).pipe(s),l=r.KCZ([o,s,r.Ikc({labels:r.PVZ([a])}).transform(({labels:[e]})=>({summary:e,past:e})).pipe(s),i.T2.transform(({summary:e})=>({summary:e,past:e}))])'},
+                                      {'before': 'minItems:2,maxItems:3}},required:["labels"]',
+                                       'after': 'minItems:1,maxItems:3}},required:["labels"]'},
+                                      {'before': 'When the tool takes labels, pass two complete headings',
+                                       'after': 'When the tool takes labels, pass one short heading, two complete '
+                                                'headings'}]}],
+ 'androidDesktop': [{'module': 'webview/assets/async/925098.c1572e76a5.js',
+                     'sha256': '3924a452df3a909b02111db51ae5d29c59ee1ba8850fc83481d929a5253123f2',
+                     'replacements': [{'role': 'navigation-slot',
+                                       'before': 's=q?{appearance:T||P&&!O?',
+                                       'after': 's=q?{androidNavigation:!0,appearance:T||P&&!O?'},
+                                      {'role': 'reuse-mounted-navigation',
+                                       'before': 'ey=e7&&(!tY||tn)&&(t_||t$||e$)&&(0,r.jsx)(tq,{framed:tr',
+                                       'after': 'ey=e7&&(!tY||tn)&&(t_||t$||e$||eM?.androidNavigation&&eO[187]?.type===tq&&eO[179]===eJ)&&(0,r.jsx)(tq,{androidParked:!(t_||t$||e$),framed:tr'},
+                                      {'role': 'hide-inactive-navigation',
+                                       'before': 'I=_[58],I}function tG(e)',
+                                       'after': 'I=_[58],e.androidParked?(0,d.cloneElement)(I,{inert:!0,"aria-hidden":!0,style:{...y,visibility:"hidden",pointerEvents:"none"}}):I}function '
+                                                'tG(e)'}]}]}
+
+# Overlay only the reviewed navigation slot. Keep the shipped androidDesktop
+# recipe above byte-for-byte so archives adapted by 1.0.0.6 remain admissible.
+# The shell's existing overlay-width branch keeps content measurements stable;
+# the animated width lives only on the aside's compositor transform.
+# Keep tY false: its separate browser-responsive path hides the real Activity,
+# and was disabled in the original client too. The overlay uses the real tree.
+KNOWN['1ef627ecd7080bb367bc83edd5d874430c508c4d20b1983a599d4dff6b7e3723']['phoneSidebar'] = [{
+    'module': 'webview/assets/async/925098.c1572e76a5.js',
+    'sha256': '3924a452df3a909b02111db51ae5d29c59ee1ba8850fc83481d929a5253123f2',
+    'replacements': [
+        {'role': 'navigation-overlay-width',
+         'before': 't$=e7&&tB,tX=!1,tY=eB&&tX',
+         'after': 't$=e7&&tB,tX=!!eM?.androidNavigation,tY=!1'},
+        {'role': 'constant-root-navigation-width',
+         'before': 'nx=eB?void 0:t3',
+         'after': 'nx=eM?.androidNavigation?"0px":eB?void 0:t3'},
+        {'role': 'stationary-content-backing',
+         'before': 'n_=null!=eM&&null==e1&&tI;',
+         'after': 'n_=null!=eM&&null==e1&&tI&&!eM?.androidNavigation;'},
+        {'role': 'retain-real-sidebar-open-state',
+         'before': 'nC=tt?n_:ty;',
+         'after': 'nC=eM?.androidNavigation?ty:tt?n_:ty;'},
+        {'role': 'full-width-workspace-target',
+         'before': 'workspaceTargetWidth:tI?np:nh',
+         'after': 'workspaceTargetWidth:eM?.androidNavigation?nu:tI?np:nh'},
+        {'role': 'navigation-overlay-panel',
+         'before': 'tq,{androidParked:!(t_||t$||e$),framed:tr',
+         'after': 'tq,{androidOverlay:!!eM?.androidNavigation,androidParked:!(t_||t$||e$),framed:tr'},
+        {'role': 'panel-local-slide',
+         'before': 'let ee=(0,D.G)(h),et=(0,D.G)(ee,tG),en=',
+         'after': 'let ee=(0,D.G)(h),et=(0,D.G)(ee,tG),androidSlide=(0,D.G)([B,ee],e=>(e[0]-e[1])*("rtl"===$?-1:1)),en='},
+        {'role': 'overlay-transform-and-parked-state',
+         'before': 'I=_[58],e.androidParked?(0,d.cloneElement)(I,{inert:!0,"aria-hidden":!0,style:{...y,visibility:"hidden",pointerEvents:"none"}}):I}function tG(e)',
+         'after': 'I=_[58],e.androidOverlay||e.androidParked?(0,d.cloneElement)(I,{...(e.androidParked?{inert:!0,"aria-hidden":!0}:{}),style:{...(e.androidOverlay?{width:et,position:"absolute",insetBlock:0,insetInlineStart:0,zIndex:41,backgroundColor:"var(--color-surface)",x:androidSlide}:y),...(e.androidParked?{visibility:"hidden",pointerEvents:"none"}:{})}}):I}function tG(e)'},
+    ],
+}]
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -318,7 +446,7 @@ def adapt(source):
     return b''.join(plan_chunks(stream, plan)), descriptor
 
 
-def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True, running_summary=True, termux_runtime=True, project_paths=True):
+def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True, running_summary=True, termux_runtime=True, project_paths=True, phone_sidebar=True):
     descriptor = KNOWN.get(source_sha256)
     if descriptor is None:
         raise ValueError('Client revision not reviewed for the Codex workspace provider')
@@ -338,6 +466,7 @@ def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True,
     runtime_modules = {item['module']: item for item in descriptor.get('termuxRuntime', ())} if termux_runtime else {}
     project_modules = {item['module']: item for item in descriptor.get('termuxProjectPaths', ())} if project_paths else {}
     local_modules = {item['module']: item for item in descriptor.get('androidDesktop', ())}
+    sidebar_modules = {item['module']: item for item in descriptor.get('phoneSidebar', ())} if phone_sidebar else {}
 
     def visit(directory, prefix=''):
         nonlocal offset
@@ -401,7 +530,8 @@ def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True,
                     if digest(data) != window_mode['sha256']:
                         raise ValueError('The window mode module differs from the reviewed bytes')
                     at = window_mode['at']
-                    if data[at:at+len(b'let i="onboarding"!==t.mode?null:')] != b'let i="onboarding"!==t.mode?null:':
+                    anchor = window_mode.get('before', 'let i="onboarding"!==t.mode?null:').encode()
+                    if not data.startswith(anchor, at):
                         raise ValueError('The reviewed window mode insertion differs')
                     hook = b"t=require('/usr/local/lib/codex/codex-workspace-provider.cjs').phoneWindowMode(t);"
                     data = data[:at] + hook + data[at:]
@@ -499,6 +629,23 @@ def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True,
                     if 'integrity' in member:
                         b = member['integrity']['blockSize']
                         member['integrity'].update(hash=digest(data),blocks=[digest(data[i:i+b]) for i in range(0,size,b)])
+                if location in sidebar_modules:
+                    config = sidebar_modules[location]
+                    stream.seek(start)
+                    original = stream.read(member['size'])
+                    if digest(original) != config['sha256']:
+                        raise ValueError('Unexpected phone sidebar module')
+                    data = segment if isinstance(segment, bytes) else original
+                    for anchor in config['replacements']:
+                        before = anchor['before'].encode()
+                        if data.count(before) != 1:
+                            raise ValueError('Phone sidebar call site changed: '+anchor['role'])
+                        data = data.replace(before, anchor['after'].encode(), 1)
+                    segment, size = data, len(data)
+                    if location not in changed: changed.append(location)
+                    if 'integrity' in member:
+                        b = member['integrity']['blockSize']
+                        member['integrity'].update(hash=digest(data),blocks=[digest(data[i:i+b]) for i in range(0,size,b)])
                 member['offset'] = str(offset)
                 member['size'] = size
                 blocks.append(segment)
@@ -515,6 +662,7 @@ def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True,
     expected_modules.extend(location for location in runtime_modules if location not in expected_modules)
     expected_modules.extend(location for location in project_modules if location not in expected_modules)
     expected_modules.extend(location for location in local_modules if location not in expected_modules)
+    expected_modules.extend(location for location in sidebar_modules if location not in expected_modules)
     if sorted(changed) != sorted(expected_modules):
         raise ValueError('Expected exactly the reviewed adaptation modules')
     raw = json.dumps(header, ensure_ascii=False, separators=(',', ':')).encode()
@@ -595,6 +743,16 @@ def unique_json(pairs):
 def adaptation_variants(descriptor):
     # Latest first, followed only by previously shipped adaptation plans.
     # Independently recompute every accepted archive and receipt from backup.
+    if descriptor.get('phoneSidebar'):
+        yield {'bootstrap': True, 'catalog_sync': True}
+        # Every older variant predates phoneSidebar, including summary updates.
+        for variant in legacy_adaptation_variants(descriptor):
+            yield {**variant, 'phone_sidebar': False}
+        return
+    yield from legacy_adaptation_variants(descriptor)
+
+
+def legacy_adaptation_variants(descriptor):
     yield {'bootstrap': True, 'catalog_sync': True}
     if descriptor.get('termuxProjectPaths'):
         yield {'bootstrap': True, 'catalog_sync': True, 'project_paths': False}
@@ -671,6 +829,9 @@ def inspect_client(asar, state):
             if variant.get('project_paths', True) and descriptor.get('termuxProjectPaths'):
                 modules = record.setdefault('modifiedModules', [descriptor['module']])
                 modules.extend(item['module'] for item in descriptor['termuxProjectPaths'] if item['module'] not in modules)
+            if variant.get('phone_sidebar', True) and descriptor.get('phoneSidebar'):
+                modules = record.setdefault('modifiedModules', [] if descriptor.get('catalogOnly') else [descriptor['module']])
+                modules.extend(item['module'] for item in descriptor['phoneSidebar'] if item['module'] not in modules)
             records.append(record)
     record = records[0]
     record_path = state / 'client-adapter.json'
