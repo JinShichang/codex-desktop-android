@@ -49,13 +49,20 @@ class PhoneProfileTest(unittest.TestCase):
 
 class AndroidMcpRegistrationTest(unittest.TestCase):
     def test_termux_removes_only_desktop_managed_repl_through_official_editor(self):
-        for command, removed in (('/usr/lib/chatgpt/resources/cua_node/bin/node_repl', True), ('/custom/native-repl', False)):
-            with self.subTest(command=command), tempfile.TemporaryDirectory() as directory:
+        desktop = '/usr/local/lib/codex/desktops/26.1209.41427-08dbd9cb5d8a10eb/resources/cua_node/bin/node_repl'
+        cases = [
+            ({'command': '/usr/lib/chatgpt/resources/cua_node/bin/node_repl', 'args': []}, True),
+            ({'command': desktop, 'args': []}, True),
+            ({'command': '/custom/resources/cua_node/bin/node_repl'}, False),
+            ({'command': '/custom/native-repl'}, False),
+            ({'url': 'https://example.invalid/mcp'}, False),
+        ]
+        for node, removed in cases:
+            with self.subTest(node=node), tempfile.TemporaryDirectory() as directory:
                 home = Path(directory)
                 config = home / 'config.toml'
-                node = {'command': command, 'args': []}
                 device = {**MCP.SERVER, 'args': ['-I', '-B', str(MCP.SHARE / MCP.DEVICE_SCRIPT), str(MCP.SHARE / 'android-bridge.json')], 'tool_timeout_sec': 165}
-                value = {'phone': MCP.SERVER, 'codex_android': device, 'node_repl': node, 'custom': {'command': 'custom'}}
+                value = {'phone': MCP.SERVER, 'codex_android': device, 'node_repl': node, 'artifact_session': node, 'custom': {'command': 'custom'}}
                 def save():
                     text = 'model = "retained"\n'
                     for name, server in value.items():
@@ -65,8 +72,12 @@ class AndroidMcpRegistrationTest(unittest.TestCase):
                 save()
                 skill = home / 'skill.md';skill.write_text('# Phone')
                 def edit(_, **kwargs):
-                    self.assertEqual([{'keyPath': 'mcp_servers.node_repl', 'value': None, 'mergeStrategy': 'replace'}], kwargs['edits'])
-                    value.pop('node_repl');save()
+                    names = ('artifact_session', 'node_repl')
+                    self.assertEqual([{'keyPath': 'mcp_servers.' + name, 'value': None, 'mergeStrategy': 'replace'}
+                                      for name in names], kwargs['edits'])
+                    for name in names:
+                        value.pop(name)
+                    save()
                 with mock.patch.object(MCP, 'SKILL', str(skill)), mock.patch.object(MCP, 'server_for', return_value=MCP.SERVER), \
                         mock.patch.object(MCP, 'write_official_config', side_effect=edit) as writer:
                     MCP.prepare({'HOME': directory, 'CODEX_HOME': directory, 'CODEX_TERMUX': '1'})
@@ -75,7 +86,8 @@ class AndroidMcpRegistrationTest(unittest.TestCase):
                 result = tomllib.loads(config.read_text())
                 self.assertEqual('retained', result['model'])
                 self.assertEqual({'command': 'custom'}, result['mcp_servers']['custom'])
-                self.assertEqual(not removed, 'node_repl' in result['mcp_servers'])
+                for name in ('node_repl', 'artifact_session'):
+                    self.assertEqual(None if removed else node, result['mcp_servers'].get(name))
 
     def test_device_and_phone_registered_together_without_touching_other_servers(self):
         with tempfile.TemporaryDirectory() as directory:

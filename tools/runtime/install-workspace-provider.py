@@ -443,6 +443,124 @@ KNOWN['1ef627ecd7080bb367bc83edd5d874430c508c4d20b1983a599d4dff6b7e3723']['phone
 }]
 
 
+# Official signed Linux ARM64 client 26.1209.41427. Local mobile UI and terminal call sites.
+KNOWN['50311be07a8acb64d398f860854641871a9581c2ecfd03d8c0ac63d3b87b2650'] = {'module': '.vite/build/early-bootstrap-687-1d5870d85be30950.js',
+ 'sha256': '5c29f6a9e85528fb15827679a801b56a22a708d65f11fb83c33a8ff901e0603a',
+ 'bootstrap': {'module': '.vite/build/early-bootstrap.js',
+               'sha256': 'f219bb44d02dd9335bf58a7a5bf6d368768aa54007b571426bd27d5eb6106263'},
+ 'windowMode': {'module': '.vite/build/early-bootstrap-916-d7f9461fabeceed4.js',
+                'sha256': '4b5e948e7dd271d5968d96144a04c33656d188c99b59a53f1ef81a34304632fd',
+                'at': 2675675,
+                'before': 'let n="onboarding"!==t.mode?null:'},
+ 'webview': {'sha256': '504b6bad6b7cf41ef21af275bd3bb15f1bd43f79b8ef38188a12e62c9da443ad'},
+ 'insertions': [{'at': 250249,
+                 'code': ";({resolveManifest:ec,validatePaths:eR,diagnose:es}=require('/usr/local/lib/codex/codex-workspace-provider.cjs').integrate({resolveManifest:ec,validatePaths:eR,diagnose:es}));",
+                 'role': 'workspaceProvider'},
+                {'at': 230925,
+                 'code': "require('/usr/local/lib/codex/codex-workspace-provider.cjs').integrate({instructions:",
+                 'role': 'wrap-instructions-start'},
+                {'at': 231527, 'code': '}).instructions', 'role': 'wrap-instructions-end'},
+                {'at': 236880,
+                 'code': "require('/usr/local/lib/codex/codex-workspace-provider.cjs').integrate({downloadFile:",
+                 'role': 'wrap-downloadFile-start'},
+                {'at': 236915, 'code': '}).downloadFile', 'role': 'wrap-downloadFile-end'}],
+ 'termuxRuntime': [{'module': '.vite/build/early-bootstrap-916-d7f9461fabeceed4.js',
+                    'sha256': '4b5e948e7dd271d5968d96144a04c33656d188c99b59a53f1ef81a34304632fd',
+                    'before': 'return{codexCliPath:s.path,codexCliPathSource:s.source,nodeModuleDirs:(0,tv.aGC)(r),nodePath:a.path,nodePathSource:a.source,nodeReplPath:o.path,nodeReplPathSource:o.source,platform:t}',
+                    'after': 'return '
+                             "require('/usr/local/lib/codex/codex-workspace-provider.cjs').termuxRuntimePaths({codexCliPath:s.path,codexCliPathSource:s.source,nodeModuleDirs:(0,tv.aGC)(r),nodePath:a.path,nodePathSource:a.source,nodeReplPath:o.path,nodeReplPathSource:o.source,platform:t},e)"},
+                   {'module': '.vite/build/app-server-host.js',
+                    'sha256': '29134055e750bdd80ff50e9b49bb4ce7c55c7593a756e075c9e9517a72314727',
+                    'before': 'return{codexCliPath:s.path,codexCliPathSource:s.source,nodeModuleDirs:(0,V.aG)(r),nodePath:o.path,nodePathSource:o.source,nodeReplPath:a.path,nodeReplPathSource:a.source,platform:t}',
+                    'after': 'return '
+                             "require('/usr/local/lib/codex/codex-workspace-provider.cjs').termuxRuntimePaths({codexCliPath:s.path,codexCliPathSource:s.source,nodeModuleDirs:(0,V.aG)(r),nodePath:o.path,nodePathSource:o.source,nodeReplPath:a.path,nodeReplPathSource:a.source,platform:t},e)"}],
+ 'termuxProjectPaths': [{'module': '.vite/build/app-server-host.js',
+                         'sha256': '29134055e750bdd80ff50e9b49bb4ce7c55c7593a756e075c9e9517a72314727',
+                         'before': 'Promise.resolve(i.prepareRequest(e,t)).then(t=>({...e,params:t}))',
+                         'after': "Promise.resolve(i.prepareRequest(e,t)).then(t=>({...e,params:require('/usr/local/lib/codex/codex-workspace-provider.cjs').termuxProjectParams(e.method,t,n.hostConfig)}))"}],
+ 'androidDesktop': [{'module': '.vite/build/early-bootstrap-916-d7f9461fabeceed4.js',
+                     'sha256': '4b5e948e7dd271d5968d96144a04c33656d188c99b59a53f1ef81a34304632fd',
+                     'replacements': [{'role': 'project-directory',
+                                       'before': 'null==n?await th.dialog.showOpenDialog(i):await '
+                                                 'th.dialog.showOpenDialog(n,i)',
+                                       'after': 'process.env.CODEX_PICKER_DIR?await '
+                                                "require('/usr/local/lib/codex/codex-file-picker.cjs').pick('project',n,i.defaultPath):null==n?await "
+                                                'th.dialog.showOpenDialog(i):await th.dialog.showOpenDialog(n,i)'},
+                                      {'role': 'mixed-folder-markers',
+                                       'before': 'null==i&&t&&!r&&null==e&&"darwin"===process.platform',
+                                       'after': 'null==i&&t&&!r&&null==e&&("darwin"===process.platform||!!process.env.CODEX_PICKER_DIR)'},
+                                      {'role': 'chat-references',
+                                       'before': 'null==d?await th.dialog.showOpenDialog(c):await '
+                                                 'th.dialog.showOpenDialog(d,c)',
+                                       'after': 'null==i&&t&&!r&&null==e&&process.env.CODEX_PICKER_DIR?await '
+                                                "require('/usr/local/lib/codex/codex-file-picker.cjs').pick('refs',d,c.defaultPath):null==d?await "
+                                                'th.dialog.showOpenDialog(c):await th.dialog.showOpenDialog(d,c)'},
+                                      {'role': 'local-integrated-terminal',
+                                       'before': 'backend:ZW.create({command:null==i?r:',
+                                       'after': 'backend:ZW.create({command:"1"===process.env.CODEX_TERMUX?["/usr/local/bin/codex-terminal"]:null==i?r:'}]}]}
+# This client unmounts the navigation tree after each close. Keep the existing
+# panel (memo slot 187) only while the navigation children (179) are identical.
+# The upstream width/animation still runs. Once closed, the retained aside is
+# inert and invisible. Never pre-mount a panel or retain a different page's slot.
+KNOWN['504b6bad6b7cf41ef21af275bd3bb15f1bd43f79b8ef38188a12e62c9da443ad'] = {'module': 'webview/assets/async/925098.579bf446a9.js',
+ 'sha256': '851aa1b142a869ae2b81a4760cd6204ceba59836624ce4ce8d761036bde4f6b8',
+ 'catalogOnly': True,
+ 'catalogSync': {'module': 'webview/assets/async/925098.579bf446a9.js',
+                 'sha256': '851aa1b142a869ae2b81a4760cd6204ceba59836624ce4ce8d761036bde4f6b8',
+                 'at': 226047,
+                 'before': ',(0,h.useEffect)(()=>{i?.then(()=>y.reconcileHosts()).catch(()=>{})},[i,y])',
+                 'code': ',(0,h.useEffect)(()=>{y.updateStatus(n)},[y,n])'},
+ 'runningSummary': [{'module': 'webview/assets/async/448563.1b7af03fb0.js',
+                     'sha256': 'cfe047b3609667235a5377ef40d16a5ec80d5b29a11f40eb3f5cccc9ac6fac0e',
+                     'replacements': [{'before': 'past:null==n?t:`${t} ${n}`})).pipe(s),l=r.KCZ([o,s])',
+                                       'after': 'past:null==n?t:`${t} '
+                                                '${n}`})).pipe(s),l=r.KCZ([o,s,r.Ikc({labels:r.PVZ([a])}).transform(({labels:[e]})=>({summary:e,past:e})).pipe(s),i.T2.transform(({summary:e})=>({summary:e,past:e}))])'},
+                                      {'before': 'minItems:2,maxItems:3}},required:["labels"]',
+                                       'after': 'minItems:1,maxItems:3}},required:["labels"]'},
+                                      {'before': 'When the tool takes labels, pass two complete headings',
+                                       'after': 'When the tool takes labels, pass one short heading, two complete '
+                                                'headings'}]}],
+ 'androidDesktop': [{'module': 'webview/assets/async/925098.579bf446a9.js',
+                     'sha256': '851aa1b142a869ae2b81a4760cd6204ceba59836624ce4ce8d761036bde4f6b8',
+                     'replacements': [{'role': 'navigation-slot',
+                                       'before': 's=q?{appearance:T||P&&!O?',
+                                       'after': 's=q?{androidNavigation:!0,appearance:T||P&&!O?'},
+                                      {'role': 'reuse-mounted-navigation',
+                                       'before': 'ey=e7&&(!tY||tn)&&(t_||t$||e$)&&(0,r.jsx)(tq,{framed:tr',
+                                       'after': 'ey=e7&&(!tY||tn)&&(t_||t$||e$||eM?.androidNavigation&&eO[187]?.type===tq&&eO[179]===eJ)&&(0,r.jsx)(tq,{androidParked:!(t_||t$||e$),framed:tr'},
+                                      {'role': 'hide-inactive-navigation',
+                                       'before': 'I=_[58],I}function tG(e)',
+                                       'after': 'I=_[58],e.androidParked?(0,d.cloneElement)(I,{inert:!0,"aria-hidden":!0,style:{...y,visibility:"hidden",pointerEvents:"none"}}):I}function '
+                                                'tG(e)'}]}]}
+
+KNOWN['504b6bad6b7cf41ef21af275bd3bb15f1bd43f79b8ef38188a12e62c9da443ad']['phoneSidebar'] = [{
+    'module': KNOWN['504b6bad6b7cf41ef21af275bd3bb15f1bd43f79b8ef38188a12e62c9da443ad']['module'],
+    'sha256': KNOWN['504b6bad6b7cf41ef21af275bd3bb15f1bd43f79b8ef38188a12e62c9da443ad']['sha256'],
+    'replacements': KNOWN['1ef627ecd7080bb367bc83edd5d874430c508c4d20b1983a599d4dff6b7e3723']['phoneSidebar'][0]['replacements'],
+}]
+# X11 without a compositor cannot display transparent pet windows.
+# Use the upstream disabled state for every copy of the lazy feature selector.
+KNOWN['50311be07a8acb64d398f860854641871a9581c2ecfd03d8c0ac63d3b87b2650']['androidDesktop'][0]['replacements'].append({
+    'role': 'disable-pet-restore',
+    'before': 'restoreOverlay:async e=>{g(e.petsEnabled),m(e.onDemandEnabled),e.petsEnabled?x||(x=!0,await w(l)):x=!1}',
+    'after': 'restoreOverlay:async()=>{g(!1),m(!1),x=!1}',
+})
+for _chunk, _hash in (
+    ('289938.3fb8a86e08.js', '481160d9a3880dc1d7ba4905b2e73e5f58c24ccd8e4bf809d8cffe5699d5ec4d'),
+    ('295225.58b5eba32b.js', 'a53e05ca3b1c2d7765aef4a5e50cd91a8d8034e43fc7ba1360a293633843b88e'),
+    ('342763.b083563872.js', '25b9df02b426cbd3297adcde7ee90b646c3ab50c8c152cf6f0454a6ec19e57d5'),
+    ('361692.d259e6be45.js', '9520dbd4fb85857d8d1eb1019a96024cf50ded6e523c3cc7107e989783e5bdfb'),
+    ('408819.02957557fb.js', 'd6b9ceee1633b8132ad98cdbb5bdc9233184f869dcf5a7a105f76fc56ea43b27'),
+    ('940934.3108c3793e.js', 'f0f533a45d742382dacafd0baa87edf994372c5acfe68908f51d403f8dd5dd39'),
+):
+    KNOWN['504b6bad6b7cf41ef21af275bd3bb15f1bd43f79b8ef38188a12e62c9da443ad']['androidDesktop'].append({
+        'module': 'webview/assets/async/' + _chunk, 'sha256': _hash,
+        'replacements': [{'role': 'hide-pets',
+            'before': 'null==t||t.find(e=>"pets"===e.name)?.enabled===!1?"disabled":"enabled"',
+            'after': '"disabled"'}],
+    })
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -846,6 +964,9 @@ def inspect_client(asar, state):
             if variant.get('phone_sidebar', True) and descriptor.get('phoneSidebar'):
                 modules = record.setdefault('modifiedModules', [] if descriptor.get('catalogOnly') else [descriptor['module']])
                 modules.extend(item['module'] for item in descriptor['phoneSidebar'] if item['module'] not in modules)
+            if official == '504b6bad6b7cf41ef21af275bd3bb15f1bd43f79b8ef38188a12e62c9da443ad':
+                modules = record.setdefault('modifiedModules', [])
+                modules.extend(item['module'] for item in descriptor['androidDesktop'] if item['module'] not in modules)
             records.append(record)
     record = records[0]
     record_path = state / 'client-adapter.json'

@@ -51,6 +51,7 @@ public final class AndroidToolsActivity extends androidx.appcompat.app.AppCompat
                     catch (Exception error) { android.widget.Toast.makeText(this, "保存失败：" + error.getMessage(), android.widget.Toast.LENGTH_LONG).show(); }
                 }).setNegativeButton("取消", null).show());
         text("自动：探测通过才使用 Adreno 加速，否则回退软件渲染。兼容模式使用 CPU；加速模式失败会给出诊断。", 16);
+        text("经典加速沿用 1.0.0.4 的图形路径，跳过 Termux:VA。遇到卡顿或黑屏时可尝试。切换后请完全退出 Codex 再启动。", 16);
         button("导出日志到 /sdcard/codex/log", () -> {
             if (!android.os.Environment.isExternalStorageManager()) {
                 android.widget.Toast.makeText(this, "请先允许所有文件访问，再点击导出日志", android.widget.Toast.LENGTH_LONG).show();

@@ -42,7 +42,8 @@ public final class PhoneVideo implements AutoCloseable {
         return dest.toFile();
     }
     public void prepare(File temp,File guest,String token) throws InterruptedException {
-        if("software".equals(com.ai.codex.CodexGraphics.mode(context))||!new File("/dev/kgsl-3d0").canRead())return;
+        String mode = com.ai.codex.CodexGraphics.mode(context);
+        if ("software".equals(mode) || "classic".equals(mode) || !new File("/dev/kgsl-3d0").canRead()) return;
         Process probe=null;
         try{
             driver=installDriver();

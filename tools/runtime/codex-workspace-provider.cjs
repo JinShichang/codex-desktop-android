@@ -174,7 +174,11 @@ function appendTermuxEnvironment(instructions, env) {
   return refreshed ? result : (instructions ? instructions + '\n\n' : '') + current;
 }
 
-function termuxRuntimePaths(paths, env = process.env) {
+function termuxRuntimePaths(paths, options) {
+  // Both the browser and artifact MCPs launch the desktop GNU REPL. Newer
+  // desktop resolvers pass options, older adapters pass the environment itself.
+  // Keep this boundary compatible with already adapted app.asar installations.
+  const env = options?.env ?? (options?.CODEX_TERMUX != null ? options : process.env);
   if (env.CODEX_TERMUX !== '1') return paths;
   return { ...paths, nodeReplPath: null, nodeReplPathSource: 'termux-native' };
 }

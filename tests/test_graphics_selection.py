@@ -51,10 +51,13 @@ class GraphicsSelectionTest(unittest.TestCase):
         self.assertIn('Select compatibility mode',run.stderr)
     def test_invalid_mode_is_rejected(self):
         self.assertNotEqual(self.run_selector('invalid').returncode,0)
+    def test_classic_requires_working_zink(self):
+        self.assertIn('SW= GALLIUM=zink VK=', self.run_selector('classic','exit 0').stdout)
+        self.assertNotEqual(self.run_selector('classic','exit 1').returncode,0)
 
 @unittest.skipUnless(os.name == 'posix', 'Requires bash/Linux')
 class VideoGraphicsSelectionTest(unittest.TestCase):
-    def run_video(self, selected='hardware', profile='egl', probe=0, available=True, direct='1'):
+    def run_video(self, selected='hardware', profile='egl', probe=0, available=True, direct='1', mode='auto'):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory); (home/'.local/state').mkdir(parents=True)
             prefix = home/'zink'; va_root = home/'va'; va = va_root/'usr/lib/aarch64-linux-gnu'
@@ -70,7 +73,7 @@ class VideoGraphicsSelectionTest(unittest.TestCase):
             with socket.socket(socket.AF_UNIX) as sock:
                 sock.bind(str(channel))
                 env = dict(os.environ, HOME=str(home), SELECTOR=str(ROOT/'runtime/guest/codex-graphics.sh'),
-                    CODEX_GRAPHICS_SELECTED=selected, CODEX_VIDEO_PROFILE=profile, CODEX_VIDEO_DIRECT=direct,
+                    CODEX_GRAPHICS_MODE=mode, CODEX_GRAPHICS_SELECTED=selected, CODEX_VIDEO_PROFILE=profile, CODEX_VIDEO_DIRECT=direct,
                     CODEX_GPU_PREFIX=str(prefix), CODEX_VIDEO_PREFIX=str(va_root), CODEX_VIDEO_SOCKET=str(channel),
                     CODEX_EGL_PROBE=str(egl_probe), CAPTURE=str(capture),
                     LD_LIBRARY_PATH=str(prefix/'lib')+':/keep-native-libs',
@@ -126,5 +129,12 @@ class VideoGraphicsSelectionTest(unittest.TestCase):
         env,args,_,_,_,_ = self.run_video(available=False)
         self.assertEqual(args,['baseline'])
         self.assertNotIn('TERMUX_VA_SOCKET',env)
+
+    def test_classic_ignores_even_a_live_va_socket(self):
+        for profile in ('egl','va'):
+            env,args,*_ = self.run_video(mode='classic',profile=profile)
+            self.assertEqual(args,['baseline'])
+            self.assertEqual(env['GALLIUM_DRIVER'],'zink')
+            self.assertNotIn('TERMUX_VA_SOCKET',env)
 
 if __name__ == '__main__': unittest.main()

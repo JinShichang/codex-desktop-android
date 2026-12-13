@@ -7,7 +7,7 @@ codex_select_graphics() {
     local state="$HOME/.local/state" reason="software requested" selected=software
     mkdir -p "$state"
     : > "$state/codex-gpu-probe.log"
-    case "$requested" in auto|software|hardware) ;; *) echo "Unknown graphics mode: $requested" >&2; return 1 ;; esac
+    case "$requested" in auto|software|hardware|classic) ;; *) echo "Unknown graphics mode: $requested" >&2; return 1 ;; esac
     # Keep unrelated loader paths (native execution/keyring), remove only our GPU prefix.
     local library_path="" part
     IFS=: read -ra codex_library_parts <<< "${LD_LIBRARY_PATH:-}"
@@ -38,8 +38,8 @@ codex_select_graphics() {
         else
             printf '%s\n' "$reason" > "$state/codex-gpu-probe.log"
         fi
-        if [[ "$selected" != hardware && "$requested" == hardware ]]; then
-            printf '{"requested":"hardware","selected":"unavailable","reason":"%s"}\n' "$reason" > "$state/codex-graphics.json"
+        if [[ "$selected" != hardware && "$requested" != auto ]]; then
+            printf '{"requested":"%s","selected":"unavailable","reason":"%s"}\n' "$requested" "$reason" > "$state/codex-graphics.json"
             echo "Codex acceleration unavailable: $reason. Select compatibility mode in Android tools." >&2
             return 1
         fi
@@ -69,6 +69,10 @@ codex_select_graphics() {
 # manager, dialogs and native execution retain their existing library isolation.
 codex_configure_video() {
     CODEX_VIDEO_ENV=()
+    if [[ "${CODEX_GRAPHICS_MODE:-auto}" == classic ]]; then
+        echo "Codex video: classic graphics, Termux:VA disabled"
+        return 0
+    fi
     [[ "${CODEX_GRAPHICS_SELECTED:-software}" == hardware
         && -n "${CODEX_VIDEO_SOCKET:-}" && -S "$CODEX_VIDEO_SOCKET" ]] || return 0
     local prefix=${CODEX_GPU_PREFIX:-/opt/codex-gpu/mesa-26.2.2-codex5}

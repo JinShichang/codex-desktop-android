@@ -145,9 +145,30 @@ test('project normalization preserves path components for native no-follow check
   assert.deepEqual(termuxProjectParams('thread/resume', { threadId: 'existing' }, { kind: 'local' }, env), { threadId: 'existing' });
 });
 
+test('desktop runtime resolvers cannot supply a GNU REPL to browser or artifact MCPs on Termux', () => {
+  const paths = Object.freeze({ nodeReplPath: '/usr/lib/chatgpt/resources/cua_node/bin/node_repl',
+    nodeReplPathSource: 'bundled-or-dev', codexCliPath: '/usr/local/bin/codex-termux',
+    nodePath: '/usr/lib/chatgpt/resources/node', nodeModuleDirs: ['/modules'], platform: 'linux' });
+  const expected = { ...paths, nodeReplPath: null, nodeReplPathSource: 'termux-native' };
+  const previous = process.env.CODEX_TERMUX;
+  try {
+    delete process.env.CODEX_TERMUX;
+    const options = { isPackaged: true, repoRoot: '/repo' };
+    assert.equal(termuxRuntimePaths(paths, options), paths);
+    assert.deepEqual(termuxRuntimePaths(paths, { ...options, env: termuxEnv }), expected);
+    process.env.CODEX_TERMUX = '1';
+    for (const input of [undefined, {}, options, { ...options, resourcesPath: '/desktop/resources' }])
+      assert.deepEqual(termuxRuntimePaths(paths, input), expected);
+    assert.equal(termuxRuntimePaths(paths, { env: { CODEX_TERMUX: '0' } }), paths);
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_TERMUX;
+    else process.env.CODEX_TERMUX = previous;
+  }
+});
+
 test('Termux removes the desktop REPL path even when explicitly configured', () => {
   const paths = { nodeReplPath: '/desktop/node_repl', nodeReplPathSource: 'env-override', codexCliPath: '/usr/local/bin/codex-termux' };
-  assert.equal(termuxRuntimePaths(paths, {}), paths);
+  assert.equal(termuxRuntimePaths(paths, { CODEX_TERMUX: '0' }), paths);
   assert.equal(termuxRuntimePaths(paths, { CODEX_TERMUX: '1' }).nodeReplPath, null);
   assert.equal(termuxRuntimePaths(paths, { CODEX_TERMUX: '1' }).codexCliPath, paths.codexCliPath);
   assert.equal(paths.nodeReplPath, '/desktop/node_repl');

@@ -9,6 +9,10 @@ public class TermuxCliUpdateTest {
         assertTrue(TermuxCliUpdate.supports("5597a4fe1ffaeb412f7887a16bb148c6d25f1a149b0219883ce744639b7437f8", target));
         assertTrue(TermuxCliUpdate.supports("2797cdd37ac152bc09e29ae793b274fb4917a9cfb364552f93f7499f5f0aa718", target));
         assertFalse(TermuxCliUpdate.supports("unknown", target));
+        String latest = "d1d8245d6de4a4c7d869caeb74d18fb137b8ad0ba36b1195b7f9af98df232048";
+        assertTrue(TermuxCliUpdate.supports(target, latest));
+        assertFalse(TermuxCliUpdate.supports(latest, target));
+        assertFalse(TermuxCliUpdate.supports("unknown", latest));
         assertTrue(TermuxCliUpdate.changed("usr/libexec/codex/relocate_packages.py"));
         assertFalse(TermuxCliUpdate.changed("usr/bin/java"));
         assertFalse(TermuxCliUpdate.changed("usr/etc/apt/sources.list"));

@@ -1,10 +1,14 @@
 """Register APK-owned Android MCP servers through the official config editor."""
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import tomllib
 from codex_phone_profile import write_official_config
 
+DESKTOP_REPL = re.compile(
+    r'/usr/(?:lib/chatgpt|local/lib/codex/desktops/[0-9]+(?:\.[0-9]+)+-[0-9a-f]{16})'
+    r'/resources/cua_node/bin/node_repl')
 SHARE=PurePosixPath('/usr/local/share/codex')
 PLUGIN=PurePosixPath('plugins/codex-android')
 DEVICE_SCRIPT=PLUGIN/'scripts/server.py'
@@ -43,11 +47,13 @@ def prepare(env=None):
                             str(device_share/'android-bridge.json')], 'tool_timeout_sec':165}
     servers=before.get('mcp_servers',{})
     expected_servers={**servers, 'phone':phone}
-    # Retire only the desktop's automatically injected GNU REPL, preserving a
-    # custom user MCP with the same name.
-    repl = servers.get('node_repl', {})
-    if env.get('CODEX_TERMUX') == '1' and repl.get('command', '').endswith('/resources/cua_node/bin/node_repl'):
-        expected_servers.pop('node_repl', None)
+    # Only remove registrations pointing into an APK-managed desktop. The
+    # normal artifact_session override is transient and needs no config edit.
+    if env.get('CODEX_TERMUX') == '1':
+        for name in ('node_repl', 'artifact_session'):
+            command = servers.get(name, {}).get('command')
+            if isinstance(command, str) and DESKTOP_REPL.fullmatch(command):
+                expected_servers.pop(name, None)
     existing=servers.get('codex_android')
     managed_scripts={str(share/DEVICE_SCRIPT) for share in (SHARE,native_share)}
     if existing is None or any(path in managed_scripts for path in existing.get('args', [])):
