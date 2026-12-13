@@ -119,6 +119,35 @@ for (const frame of [0, 0.1, 0.5, 0.9, 1]) {
   assert.equal(getBacking(slot, null, true), false);
 }
 const oldMotion = new Motion(160);
+// Exercise the compiled slot expression with the same memo cache across
+// navigation. Changing only the URL must invalidate an incompatible slot.
+const mode = source.match(/,androidChat=(.+?),G=\(0,c\.Ul\)/)[1];
+const factory = source.match(/,(x\[8\]!==S\|\|x\[9\]!==P.+?:s=x\[15\]),x\[16\]/)[1];
+const createSlot = Function('C','S','x','q','u','r','d','yE',
+  'const P=false,O=true,A=null,T=false,j="normal",androidChat='+mode+';let s;'+factory+';return s');
+const memo = [];
+function visit(pathname, contextual, enabled = true) {
+  const router = { B6(pattern, path) {
+    assert.equal(pattern, '/local/:conversationId');
+    return /^\/local\/[^/]+\/?$/.exec(path);
+  }};
+  return createSlot({pathname}, contextual, memo, enabled, router, {jsx}, {}, 'nav');
+}
+const home = visit('/');
+assert.equal(home.androidNavigation, true);
+assert.equal(visit('/local/abc'), home);
+for (const path of ['/settings', '/settings/general', '/settings/connections/ssh',
+                    '/plugins', '/projects', '/local/abc/details', '/future']) {
+  const other = visit(path);
+  assert.equal(other.androidNavigation, false, path);
+  assert.equal(getRootWidth(other,false,oldMotion), oldMotion);
+  assert.equal(getBacking(other,null,true), true);
+  assert.equal(state(false,false,false,children,other), 'absent');
+  assert.equal(visit('/local/abc').androidNavigation, true);
+}
+assert.equal(visit('/', {settings:true}).androidNavigation, false);
+assert.equal(visit('/local/abc', {}, false), undefined);
+assert.equal(visit('/').androidNavigation, true);
 assert.equal(getRootWidth({}, false, oldMotion), oldMotion);
 assert.equal(getBacking({}, null, true), true);
 assert.equal(contentWidth([900,320,0.5,0,0], false, math, value => value, value => value, 0, 1), 740);

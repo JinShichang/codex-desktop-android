@@ -11,7 +11,10 @@ def digest(archive, name):
         return hashlib.file_digest(stream,'sha256').hexdigest()
 
 
-def verify(path, full=False):
+def verify(path, full=False, hotfix_base=None):
+    if hotfix_base:
+        if full: raise ValueError('A hotfix cannot be a full APK')
+        verify(hotfix_base, full=True)
     with zipfile.ZipFile(path) as archive:
         names=archive.namelist()
         if len(names)!=len(set(names)): raise ValueError('Duplicate APK entries')
@@ -23,8 +26,8 @@ def verify(path, full=False):
         payload='assets/termux-runtime/runtime.tgz'
         if (manifest.get('schema')!='codex.termux.runtime.v1' or manifest.get('architecture')!='aarch64'
                 or hashlib.sha256(lock).hexdigest()!=manifest['packageLockSha256']
-                or archive.getinfo(payload).file_size!=manifest['archiveBytes']
-                or digest(archive,payload)!=manifest['archiveSha256']):
+                or (not hotfix_base and (archive.getinfo(payload).file_size!=manifest['archiveBytes']
+                    or digest(archive,payload)!=manifest['archiveSha256']))):
             raise ValueError('Termux payload differs from its manifest/lock')
         expected=Path(__file__).resolve().parents[2]/'runtime/termux/packages.lock.json'
         if lock!=expected.read_bytes(): raise ValueError('APK Termux packages differ from source lock')
@@ -42,7 +45,16 @@ def verify(path, full=False):
             if name not in names: raise ValueError('Missing APK entry: '+name)
         image='assets/phone-runtime/codex-phone-rootfs.tgz'
         desktop='assets/desktop-client/client.tgz'
-        if full:
+        if hotfix_base:
+            if any(entry in names for entry in (image, desktop, payload)):
+                raise ValueError('Unexpected runtime payload in hotfix')
+            with zipfile.ZipFile(hotfix_base) as base:
+                for entry in ('assets/termux-runtime/manifest.json','assets/termux-runtime/packages.lock.json',
+                              'assets/desktop-client/manifest.json','assets/phone-runtime/release.json',
+                              'assets/phone-runtime/inventory.json','assets/termux-va/driver.json'):
+                    if digest(archive,entry)!=digest(base,entry):
+                        raise ValueError('Hotfix runtime differs from base: '+entry)
+        elif full:
             release=json.loads(archive.read('assets/phone-runtime/release.json'))
             inventory='assets/phone-runtime/inventory.json'
             if (release['clientPayload']!=descriptor or release['accountIncluded'] or release['keyringIncluded']
@@ -62,5 +74,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk',type=Path)
     parser.add_argument('--full',action='store_true')
+    parser.add_argument('--hotfix-base',type=Path)
     args=parser.parse_args()
-    print(json.dumps(verify(args.apk,args.full)))
+    print(json.dumps(verify(args.apk,args.full,args.hotfix_base)))

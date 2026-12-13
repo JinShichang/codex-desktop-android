@@ -129,6 +129,18 @@ class PhoneSidebarAdapterTests(unittest.TestCase):
                 self.assertFalse(adapter.inspect_client(self.asar, self.state)[3])
                 self.assertEqual(self.source, self.backup.read_bytes())
 
+    def test_unscoped_overlay_receipt_requires_upgrade(self):
+        old = self.planned()
+        receipt = adapter.inspect_client(self.asar, self.state)[0]
+        self.asar.write_bytes(old)
+        (self.state/'client-adapter.json').write_text(json.dumps(receipt))
+        self.descriptor['phoneSidebar'][0]['replacements'].append(dict(
+            role='chat-only-slot-cache', before='navigation=overlay;', after='navigation=chat;'))
+        self.assertEqual(old, self.planned(chat_only=False))
+        self.assertIn(b'navigation=chat;', member(self.planned(), 'sidebar.js'))
+        self.assertTrue(adapter.inspect_client(self.asar, self.state)[3])
+        self.assertEqual(self.source, self.backup.read_bytes())
+
     def test_bad_fingerprint_anchor_and_forged_receipt_refused(self):
         config = self.descriptor['phoneSidebar'][0]
         for key, value in [('sha256', '0'*64), ('replacements', [dict(role='missing', before='missing', after='overlay')])]:

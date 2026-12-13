@@ -73,6 +73,9 @@ if (videoInputs.isPresent()) {
     android.sourceSets.main.jniLibs.srcDir(new File(video, 'jni'))
 }
 android.androidResources.ignoreAssetsPattern = '!.svn:!.git:!.DS_Store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+// Same-runtime hotfixes require an initialized installation. Still validate
+// the original inputs and retain the exact installed runtime identities.
+def hotfix = providers.gradleProperty('codexSameRuntimeHotfix').getOrElse('false').toBoolean()
 def termuxAssets = providers.gradleProperty('codexTermuxAssets')
 if (termuxAssets.isPresent()) {
     def supplied = file(termuxAssets.get()).canonicalFile
@@ -82,7 +85,14 @@ if (termuxAssets.isPresent()) {
     def runtime = new groovy.json.JsonSlurper().parse(descriptor)
     if (runtime.schema != 'codex.termux.runtime.v1' || runtime.architecture != 'aarch64' || archive.length() != runtime.archiveBytes)
         throw new GradleException('Embedded Termux payload differs from its descriptor')
-    android.sourceSets.main.assets.srcDir(supplied)
+    if (hotfix) {
+        def metadata = tasks.register('syncHotfixTermuxMetadata', IntegrationAssets) {
+            from(supplied) { include 'termux-runtime/manifest.json', 'termux-runtime/packages.lock.json' }
+            outputDir.set(layout.buildDirectory.dir('generated/hotfixTermux'))
+            into outputDir
+        }
+        addAssets(metadata)
+    } else android.sourceSets.main.assets.srcDir(supplied)
 }
 
 // Full packages store the Debian desktop once in the image. Upgrade packages
@@ -99,7 +109,7 @@ if (desktopAssets.isPresent()) {
     def task = tasks.register('syncDesktopPayload', IntegrationAssets) {
         from(supplied) {
             include 'desktop-client/manifest.json'
-            if (!reuseImage) include 'desktop-client/client.tgz'
+            if (!reuseImage && !hotfix) include 'desktop-client/client.tgz'
         }
         outputDir.set(layout.buildDirectory.dir('generated/desktopPayload'))
         into outputDir
@@ -108,6 +118,8 @@ if (desktopAssets.isPresent()) {
 }
 def imageAssets = providers.gradleProperty('codexPhoneImageAssets')
 def embedImage = providers.gradleProperty('codexEmbedPhoneImage').getOrElse('false').toBoolean()
+if (hotfix && (embedImage || reuseImage || !imageAssets.isPresent() || !desktopAssets.isPresent()))
+    throw new GradleException('Same-runtime hotfix requires metadata only for the installed desktop and image')
 if (reuseImage && (!embedImage || !imageAssets.isPresent() || !desktopAssets.isPresent()))
     throw new GradleException('Desktop image reuse requires the image and desktop descriptors')
 if (imageAssets.isPresent()) {

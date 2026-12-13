@@ -29,6 +29,7 @@ def main():
     parser.add_argument('--phone-image-assets',type=Path)
     parser.add_argument('--video-inputs',type=Path,default=ROOT/'work/video',help='Output of tools/video/prepare.py')
     parser.add_argument('--full',action='store_true')
+    parser.add_argument('--hotfix-base',type=Path,help='Previous full APK with identical installed runtimes')
     parser.add_argument('--offline',action='store_true')
     parser.add_argument('--certificate-sha256',required=True)
     parser.add_argument('--version-code',type=int)
@@ -41,6 +42,8 @@ def main():
         raise ValueError('Use major.minor.patch.build version names')
     if not version['versionCode'] <= code <= 2100000000: raise ValueError('Invalid versionCode')
     if args.full and args.phone_image_assets is None: parser.error('--full requires --phone-image-assets')
+    if args.hotfix_base and (args.full or not args.phone_image_assets or not args.hotfix_base.is_file()):
+        parser.error('--hotfix-base requires a previous APK, image metadata and no --full')
     if args.output.exists(): raise FileExistsError('Build output must be a new directory')
     if not os.environ.get('CODEX_SIGNING_KEYSTORE'): raise ValueError('Set CODEX_SIGNING_KEYSTORE to the original signing key')
     args.output.mkdir(parents=True)
@@ -54,10 +57,12 @@ def main():
     if args.phone_image_assets:
         argv += ['-PcodexPhoneImageAssets='+str(args.phone_image_assets.resolve())]
     if args.full: argv += ['-PcodexEmbedPhoneImage=true','-PcodexPayloadsFromPhoneImage=true']
+    if args.hotfix_base: argv.append('-PcodexSameRuntimeHotfix=true')
     argv += [':app:testDebugUnitTest',':app:assembleDebug']
     run(argv,env=env)
     source=ROOT/'android/app/build/outputs/apk/debug/app-debug.apk'
-    artifact=args.output/f'Codex-Android-{name}-{"full" if args.full else "update"}.apk'
+    kind='hotfix' if args.hotfix_base else ('full' if args.full else 'update')
+    artifact=args.output/f'Codex-Android-{name}-{kind}.apk'
     shutil.copyfile(source,artifact)
     signer=args.sdk/'build-tools/36.0.0/apksigner'
     signature=subprocess.check_output([str(signer),'verify','--verbose','--print-certs',str(artifact)],text=True)
@@ -65,7 +70,8 @@ def main():
     if [c.lower() for c in certs] != [args.certificate_sha256.lower()]: raise ValueError('APK signing identity differs')
     (args.output/'signature.txt').write_text(signature)
     run([args.sdk/'build-tools/36.0.0/zipalign','-c','-P','16','4',artifact])
-    run([sys.executable,'-B',ROOT/'tools/termux/verify_apk.py',artifact,*(['--full'] if args.full else [])])
+    run([sys.executable,'-B',ROOT/'tools/termux/verify_apk.py',artifact,*(['--full'] if args.full else []),
+         *(['--hotfix-base',args.hotfix_base] if args.hotfix_base else [])])
     with artifact.open('rb') as stream: sha=hashlib.file_digest(stream,'sha256').hexdigest()
     if artifact.stat().st_size >= 2*1024**3: raise ValueError('APK exceeds the GitHub Release asset limit')
     report={'success':True,'apk':str(artifact.resolve()),'sha256':sha,'versionName':name,'versionCode':code,

@@ -407,6 +407,14 @@ KNOWN['1ef627ecd7080bb367bc83edd5d874430c508c4d20b1983a599d4dff6b7e3723']['phone
     'module': 'webview/assets/async/925098.c1572e76a5.js',
     'sha256': '3924a452df3a909b02111db51ae5d29c59ee1ba8850fc83481d929a5253123f2',
     'replacements': [
+        {'role': 'chat-only-navigation',
+         # yH shares this slot with settings. The compiler memoizes the slot
+         # without pathname, so invalidate on mode changes (not every thread).
+         'before': 'q=U&&null==M&&(O||!0),G=',
+         'after': 'q=U&&null==M&&(O||!0),androidChat=null==S&&("/"===C.pathname||null!=(0,u.B6)("/local/:conversationId",C.pathname)),G='},
+        {'role': 'chat-only-slot-cache',
+         'before': 'x[14]!==j?(s=q?{androidNavigation:!0,appearance:',
+         'after': 'x[14]!==j||q&&x[15]?.androidNavigation!==androidChat?(s=q?{androidNavigation:androidChat,appearance:'},
         {'role': 'navigation-overlay-width',
          'before': 't$=e7&&tB,tX=!1,tY=eB&&tX',
          'after': 't$=e7&&tB,tX=!!eM?.androidNavigation,tY=!1'},
@@ -446,7 +454,7 @@ def adapt(source):
     return b''.join(plan_chunks(stream, plan)), descriptor
 
 
-def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True, running_summary=True, termux_runtime=True, project_paths=True, phone_sidebar=True):
+def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True, running_summary=True, termux_runtime=True, project_paths=True, phone_sidebar=True, chat_only=True):
     descriptor = KNOWN.get(source_sha256)
     if descriptor is None:
         raise ValueError('Client revision not reviewed for the Codex workspace provider')
@@ -637,6 +645,8 @@ def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True,
                         raise ValueError('Unexpected phone sidebar module')
                     data = segment if isinstance(segment, bytes) else original
                     for anchor in config['replacements']:
+                        if not chat_only and anchor.get('role', '').startswith('chat-only-'):
+                            continue
                         before = anchor['before'].encode()
                         if data.count(before) != 1:
                             raise ValueError('Phone sidebar call site changed: '+anchor['role'])
@@ -745,6 +755,10 @@ def adaptation_variants(descriptor):
     # Independently recompute every accepted archive and receipt from backup.
     if descriptor.get('phoneSidebar'):
         yield {'bootstrap': True, 'catalog_sync': True}
+        # Reconstruct the exact 1.0.0.7 overlay for receipt admission only.
+        if any(anchor['role'].startswith('chat-only-') for module in descriptor['phoneSidebar']
+               for anchor in module['replacements']):
+            yield {'bootstrap': True, 'catalog_sync': True, 'chat_only': False}
         # Every older variant predates phoneSidebar, including summary updates.
         for variant in legacy_adaptation_variants(descriptor):
             yield {**variant, 'phone_sidebar': False}
