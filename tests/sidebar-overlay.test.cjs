@@ -124,14 +124,28 @@ const oldMotion = new Motion(160);
 const mode = source.match(/,androidChat=(.+?),G=\(0,c\.Ul\)/)[1];
 const factory = source.match(/,(x\[8\]!==S\|\|x\[9\]!==P.+?:s=x\[15\]),x\[16\]/)[1];
 const createSlot = Function('C','S','x','q','u','r','d','yE',
-  'const P=false,O=true,A=null,T=false,j="normal",androidChat='+mode+';let s;'+factory+';return s');
+  'P','O','T','Q','const A=null,j="normal",androidChat='+mode+';let s;'+factory+';return s');
 const memo = [];
-function visit(pathname, contextual, enabled = true) {
+function visit(pathname, contextual, enabled = true, rail = false, expanded = true, fixed = false) {
   const router = { B6(pattern, path) {
     assert.equal(pattern, '/local/:conversationId');
     return /^\/local\/[^/]+\/?$/.exec(path);
   }};
-  return createSlot({pathname}, contextual, memo, enabled, router, {jsx}, {}, 'nav');
+  return createSlot({pathname}, contextual, memo, enabled, router, {jsx}, {}, 'nav', rail, expanded, fixed, {zT:48});
+}
+// Persistent rails occupy real space even at zero open progress.
+for (const path of ['/', '/local/abc']) {
+  for (const expanded of [false, true, false]) {
+    const rail = visit(path, null, true, true, expanded);
+    assert.equal(rail.keepVisibleWhenCollapsed, true);
+    assert.equal(rail.androidNavigation, false, 'persistent rail must reserve space');
+    const reserved = new Motion(expanded ? 320 : 48);
+    assert.equal(getRootWidth(rail, false, reserved), reserved);
+    assert.equal(contentWidth([450,320,+expanded,0,0], rail.androidNavigation, math,
+      value => value, value => value, 48, 1), 450 - reserved.get());
+  }
+  assert.equal(visit(path, null, true, false, false, true).androidNavigation, false);
+  assert.equal(visit(path).androidNavigation, true);
 }
 const home = visit('/');
 assert.equal(home.androidNavigation, true);

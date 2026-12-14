@@ -412,6 +412,11 @@ KNOWN['1ef627ecd7080bb367bc83edd5d874430c508c4d20b1983a599d4dff6b7e3723']['phone
          # without pathname, so invalidate on mode changes (not every thread).
          'before': 'q=U&&null==M&&(O||!0),G=',
          'after': 'q=U&&null==M&&(O||!0),androidChat=null==S&&("/"===C.pathname||null!=(0,u.B6)("/local/:conversationId",C.pathname)),G='},
+        # A collapsed rail still paints its measured width. Leave these slots
+        # in normal flow so the workspace and the rail never share that space.
+        {'role': 'chat-only-reserve-rail',
+         'before': 'androidChat=null==S&&',
+         'after': 'androidChat=!P&&!T&&null==S&&'},
         {'role': 'chat-only-slot-cache',
          'before': 'x[14]!==j?(s=q?{androidNavigation:!0,appearance:',
          'after': 'x[14]!==j||q&&x[15]?.androidNavigation!==androidChat?(s=q?{androidNavigation:androidChat,appearance:'},
@@ -572,7 +577,7 @@ def adapt(source):
     return b''.join(plan_chunks(stream, plan)), descriptor
 
 
-def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True, running_summary=True, termux_runtime=True, project_paths=True, phone_sidebar=True, chat_only=True):
+def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True, running_summary=True, termux_runtime=True, project_paths=True, phone_sidebar=True, chat_only=True, reserve_rail=True):
     descriptor = KNOWN.get(source_sha256)
     if descriptor is None:
         raise ValueError('Client revision not reviewed for the Codex workspace provider')
@@ -763,6 +768,8 @@ def adaptation_plan(stream, source_sha256, *, bootstrap=True, catalog_sync=True,
                         raise ValueError('Unexpected phone sidebar module')
                     data = segment if isinstance(segment, bytes) else original
                     for anchor in config['replacements']:
+                        if not reserve_rail and anchor.get('role') == 'chat-only-reserve-rail':
+                            continue
                         if not chat_only and anchor.get('role', '').startswith('chat-only-'):
                             continue
                         before = anchor['before'].encode()
@@ -873,6 +880,10 @@ def adaptation_variants(descriptor):
     # Independently recompute every accepted archive and receipt from backup.
     if descriptor.get('phoneSidebar'):
         yield {'bootstrap': True, 'catalog_sync': True}
+        # 1.0.0.8 through 1.0.0.11 applied the overlay to persistent rails too.
+        if any(anchor['role'] == 'chat-only-reserve-rail' for module in descriptor['phoneSidebar']
+               for anchor in module['replacements']):
+            yield {'bootstrap': True, 'catalog_sync': True, 'reserve_rail': False}
         # Reconstruct the exact 1.0.0.7 overlay for receipt admission only.
         if any(anchor['role'].startswith('chat-only-') for module in descriptor['phoneSidebar']
                for anchor in module['replacements']):

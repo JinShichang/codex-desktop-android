@@ -31,6 +31,7 @@ import java.util.*;
 
 /** Owns the X server and Linux process, independently of the display Activity. */
 public final class CodexRuntimeService extends Service {
+    private static final int WINDOW_TIMEOUT_SECONDS = 300;
     public static final String ACTION_STATUS = "com.ai.codex.RUNTIME_STATUS";
     public static final String ACTION_QUERY_STATUS = "com.ai.codex.QUERY_RUNTIME_STATUS";
     public static final String ACTION_START = "com.ai.codex.START_RUNTIME";
@@ -866,9 +867,9 @@ public final class CodexRuntimeService extends Service {
                 Arrays.fill(keyringPassword, (byte) 0);
                 keyringPassword = null;
             }
-            // Use the same bounded startup budget as native preparation. A live
-            // client without a window must not leave an endless loading screen.
-            long windowDeadline = SystemClock.elapsedRealtime() + java.util.concurrent.TimeUnit.SECONDS.toMillis(90);
+            // Include guest preparation in the window timeout on every launch.
+            long windowDeadline = SystemClock.elapsedRealtime()
+                    + java.util.concurrent.TimeUnit.SECONDS.toMillis(WINDOW_TIMEOUT_SECONDS);
             while (!clientReady.isDone()) {
                 String transcript = com.ai.codex.CodexStartupLog.readTail(runtimeLog);
                 mainHandler.post(() -> {
@@ -885,11 +886,12 @@ public final class CodexRuntimeService extends Service {
                         mainHandler.post(() -> { if (!destroyed && !stopping && sessionToken.equals(token)) publishPhase("ready", ""); });
                     }
                 } catch (IOException ignored) { }
+                long remainingMs = windowDeadline - SystemClock.elapsedRealtime();
                 if (clientReady.isDone()) break;
-                if (started.waitFor(1, java.util.concurrent.TimeUnit.SECONDS))
+                if (remainingMs <= 0)
+                    throw new IOException("Codex 窗口未能在 " + WINDOW_TIMEOUT_SECONDS + " 秒内显示。请在 Android 工具中导出日志；也可选择兼容模式后重新启动。");
+                if (started.waitFor(Math.min(1000L, remainingMs), java.util.concurrent.TimeUnit.MILLISECONDS))
                     throw new IOException("Codex 在窗口打开前已退出（代码 " + started.exitValue() + ").");
-                if (SystemClock.elapsedRealtime() >= windowDeadline)
-                    throw new IOException("Codex 窗口未能在 90 秒内显示。请在 Android 工具中导出日志；也可选择兼容模式后重新启动。");
             }
             int exit = started.waitFor();
             Log.i("Codex", "Linux exited with " + exit);

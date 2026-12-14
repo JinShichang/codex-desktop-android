@@ -7,7 +7,7 @@ import org.json.JSONObject;
  * recovery. A new boot is recognised by its identifier when the state is loaded.
  */
 public final class RuntimeRecoveryPolicy {
-    public static final long STABLE_WINDOW_MS = 90_000; // The actual client startup budget.
+    public static final long STABLE_WINDOW_MS = 90_000; // Crash recovery only, independent of window startup.
     private static final long FIRST_RETRY_MS = 1_618;
     private final String bootId;
     private boolean wanted;
@@ -104,7 +104,7 @@ public final class RuntimeRecoveryPolicy {
         if (!permitsRecovery()) return -1;
         stable(now);
         readyAt = -1;
-        // One crash burst shares the existing 90-second client startup budget.
+        // One crash burst shares a single recovery window.
         // A fresh process cannot reset that budget and enter an endless loop.
         if (recoveryUntil < 0) recoveryUntil = Math.addExact(now, STABLE_WINDOW_MS);
         if (now >= recoveryUntil) return suspend();
